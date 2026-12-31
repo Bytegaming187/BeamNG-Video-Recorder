@@ -1,63 +1,131 @@
-# BeamNG Video Recorder
+<p align="center"><img src="docs/banner.svg" alt="BeamNG Video Recorder" width="100%"></p>
 
-Rendert Replays aus BeamNG.drive **Bild für Bild** und macht daraus eine flüssige MP4.
-Die Grafik darf dabei auf Maximum stehen, auch wenn der PC das live nicht flüssig schafft:
-Ein Bild darf beliebig lange dauern, das Video läuft trotzdem mit genau 60 FPS.
+<p align="center">
+  <img alt="BeamNG.drive 0.41" src="https://img.shields.io/badge/BeamNG.drive-0.41-ff7a1a">
+  <img alt="Windows" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4">
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10+-3776ab?logo=python&logoColor=white">
+  <img alt="Lua" src="https://img.shields.io/badge/Mod-Lua-2c2d72?logo=lua&logoColor=white">
+  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/Lizenz-MIT-3fb950"></a>
+  <img alt="Status" src="https://img.shields.io/badge/Status-in%20Entwicklung-d29922">
+</p>
 
-*English: Renders BeamNG.drive replays frame by frame at maximum graphics quality and exports a
-smooth MP4, even on PCs that cannot run those settings live. The window is currently German only.*
+<p align="center"><b>Deutsch</b> · <a href="README.en.md">English</a></p>
 
-> **Status: in Entwicklung.** Getestet mit BeamNG.drive 0.41 auf einem PC. Eine Aufnahme mit 900 Bildern in
-> 1440p60 lief mit Version 3 fehlerfrei. Das gleichzeitige Speichern mehrerer Bilder und die Warteschlange
-> (Version 5) sind bisher nur mit einem simulierten Spiel getestet.
+**Dein PC schafft BeamNG auf Ultra nur mit 15 FPS? Dein Video läuft trotzdem mit flüssigen 60.**
 
-## Funktionen
+Der BeamNG Video Recorder nimmt nicht den Bildschirm auf. Er rendert dein Replay **Bild für Bild** und macht daraus
+eine MP4. Jedes Bild darf so lange dauern, wie es braucht, im fertigen Video sitzt es trotzdem genau an der
+richtigen Stelle.
 
-- Aufnahme unabhängig vom Replay starten und stoppen, ab jeder Stelle und mit jeder Länge
-- 720p bis 4K, 30 / 60 / 120 FPS, H.264, H.265 oder AV1, mit NVIDIA-Grafikkarte oder Prozessor
-- Grafikstufe von BeamNG nur für die Aufnahme erhöhen, danach wird alles zurückgesetzt
-- Bilder werden verlustfrei gepackt und nach dem fertigen Video gelöscht
-- Mehrere Bilder gleichzeitig speichern: Das Programm regelt die Zahl nach der freien Leistung und empfiehlt ein Maximum
-- Warteschlange für mehrere Replays, auf Wunsch fährt der PC danach herunter
-- Unterbrochene Aufnahmen lassen sich als Video fertigstellen
+| | Bildschirmaufnahme | BeamNG Video Recorder |
+|---|---|---|
+| Grafik | so hoch, wie dein PC live schafft | bis Ultra |
+| Ruckler im Spiel | landen im Video | spielen keine Rolle |
+| Auflösung | meist die des Monitors | 720p bis 4K |
+| Dauer | Echtzeit | länger als Echtzeit |
 
-Geplant sind Motion Blur, aufgezeichnete Kamerawechsel mit Keyframes und Ton. Den Stand zeigt die Roadmap in
-[CLAUDE.md](CLAUDE.md).
+## ✨ Funktionen
 
-## Paket bauen
+- 🎬 **Bis 4K und 120 FPS** in H.264 oder H.265 (NVIDIA-Grafikkarte oder Prozessor), AV1 mit passender NVIDIA-Karte
+- 🎨 **Ultra nur für die Aufnahme:** Deine Grafikeinstellungen werden gesichert und danach zurückgesetzt
+- ⏱️ **Start und Stopp, wann du willst,** ab jeder Stelle im Replay und mit jeder Länge
+- ⚡ **Mehrere Bilder gleichzeitig speichern:** Das Programm regelt die Zahl nach freier Leistung und empfiehlt ein Maximum
+- 📋 **Warteschlange:** mehrere Replays nacheinander aufnehmen, auf Wunsch fährt der PC danach herunter
+- 💾 **Platzsparend:** Bilder werden verlustfrei gepackt und nach dem fertigen Video gelöscht
+- 🛟 **Unterbrochen?** Aus den schon fertigen Bildern lässt sich trotzdem ein Video machen
 
-Ein fertiges Paket gibt es hier noch nicht. Zum Bauen braucht man Windows, Python 3.10 oder neuer und eine
-`ffmpeg.exe`:
+## 🖥️ Das Programm
+
+<p align="center"><img src="docs/fenster.png" alt="Fenster des Programms während einer Aufnahme" width="620"></p>
+<p align="center"><sub>Ansicht mit Beispieldaten. Das Tempo hängt von deinem PC und den Einstellungen ab.</sub></p>
+
+## 🚀 Loslegen
+
+> [!NOTE]
+> Einen fertigen Download gibt es noch nicht. Bis dahin baust du das Paket mit einem Befehl selbst.
+
+**1. Paket bauen** (Windows, Python ab 3.10 und eine `ffmpeg.exe`):
 
 ```powershell
+git clone https://github.com/Bytegaming187/BeamNG-Video-Recorder.git
+cd BeamNG-Video-Recorder
 python tools/build.py --ffmpeg C:\Pfad\zu\ffmpeg.exe
 ```
 
-Das Ergebnis liegt in `dist/BeamNG-Video-Rekorder`. Der Ordner enthält ein eigenes Python und läuft auf anderen
-PCs ohne Installation.
+Der fertige Ordner ist `dist/BeamNG-Video-Rekorder`. Er bringt sein eigenes Python mit und läuft auch auf anderen
+PCs, ohne dass dort etwas installiert werden muss.
 
-## Benutzen
+**2. Aufnehmen**
 
-1. `BeamNG-Video-Rekorder.cmd` starten, danach BeamNG. Die Mod wird automatisch installiert.
-2. Im Spiel ein Replay öffnen und die Kamera wählen.
-3. Im Fenster die Einstellungen prüfen und „Aufnahme starten“ drücken.
+1. `BeamNG-Video-Rekorder.cmd` starten, danach BeamNG. Die Mod installiert sich von selbst.
+2. Replay öffnen und Kamera wählen.
+3. **Aufnahme starten** drücken und im Spiel nichts mehr anfassen.
+4. Das fertige Video liegt im Ordner `videos`.
 
-Mehr dazu steht in der [Anleitung](helper/ANLEITUNG.txt).
+Alle Einstellungen und Tipps stehen in der [Anleitung](helper/ANLEITUNG.txt).
 
-## Aufbau
+## ⚙️ So funktioniert es
+
+```mermaid
+flowchart LR
+    A[Replay] --> B[Mod rückt genau<br/>1/60 Sekunde vor]
+    B --> C[BeamNG rendert<br/>das Bild in Ruhe]
+    C --> D[Bild speichern]
+    D --> B
+    D --> E[Verlustfrei packen]
+    E --> F[Video kodieren]
+    F --> G[Fertige MP4]
+```
+
+Packen und Kodieren laufen, während das Spiel schon das nächste Bild rendert. Mod und Programm tauschen sich nur
+über Dateien aus, ganz ohne Netzwerkverbindung.
+
+## 📊 Stand der Dinge
+
+Getestet auf einem Laptop mit RTX 3050 Ti und BeamNG.drive 0.41:
+
+| | Ergebnis |
+|---|---|
+| Aufnahme | 15 Sekunden, 1440p60, Ultra |
+| Bilder | 900 von 900 |
+| Größter Zeitfehler | 1,5 ms |
+| Tempo (Version 3) | rund 2 Sekunden pro Bild |
+
+> [!IMPORTANT]
+> Das gleichzeitige Speichern und die Warteschlange (Version 5) sind bisher nur mit einem simulierten Spiel
+> getestet, noch nicht in BeamNG selbst. Das Video hat noch keinen Ton.
+
+## 🗺️ Roadmap
+
+- [x] Replays Bild für Bild als MP4
+- [x] Fenster mit allen Einstellungen
+- [x] Warteschlange und Herunterfahren
+- [ ] Motion Blur
+- [ ] Kamerawechsel vorher aufzeichnen, später mit Keyframes
+- [ ] Ton
+- [ ] Fertiger Download, Programm auch auf Englisch
+
+Die Einzelheiten stehen in der [CLAUDE.md](CLAUDE.md).
+
+## 🛠️ Für Entwickler
 
 | Ordner | Inhalt |
 |---|---|
 | `mod/` | Mod für BeamNG (Lua) |
-| `helper/` | Programm mit Fenster (Python) |
+| `helper/` | Programm mit Fenster (Python, nur Standardbibliothek) |
 | `tests/` | Simuliertes Spiel und automatische Tests |
 | `tools/` | Build-Skripte |
 | `diag/` | Diagnose-Mod aus der ersten Testphase |
 
-Tests: `python -m pytest tests -q` (braucht pytest, numpy, Pillow, Lua und FFmpeg).
+```powershell
+python -m pytest tests -q
+```
 
-Dies ist ein inoffizielles Fanprojekt und steht in keiner Verbindung zur BeamNG GmbH.
+Die Tests brauchen pytest, numpy, Pillow, Lua und FFmpeg, aber kein BeamNG. Fehler gefunden oder eine Idee?
+Schreib ein [Issue](https://github.com/Bytegaming187/BeamNG-Video-Recorder/issues).
 
-## Lizenz
+## 📄 Lizenz
 
-[MIT](LICENSE). FFmpeg und Python gehören nicht zu diesem Repository und haben eigene Lizenzen.
+[MIT](LICENSE) © 2026 Bytegaming187. FFmpeg und Python gehören nicht zu diesem Repository und haben eigene Lizenzen.
+
+<sub>Inoffizielles Fanprojekt, keine Verbindung zur BeamNG GmbH.</sub>
