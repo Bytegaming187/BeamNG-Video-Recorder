@@ -1,0 +1,14 @@
+# built package, contains ffmpeg.exe and Python
+/dist/
+# private notes and results from the test PC
+CLAUDE.local.md
+ergebnisse/
+videos/
+*.exe
+*.dll
+*.mp4
+*.mkv
+*.log
+# Python
+__pycache__/
+.pytest_cache/

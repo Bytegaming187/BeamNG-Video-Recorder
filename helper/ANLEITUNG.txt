@@ -1,0 +1,42 @@
+BeamNG Video Rekorder
+=====================
+
+WICHTIG beim Umstieg von der alten Version: BeamNG vorher beenden,
+dann "BeamNG-Video-Rekorder.cmd" starten und erst danach BeamNG.
+
+So geht es
+1. Den ganzen Ordner auf den PC mit BeamNG kopieren (nicht vom NAS starten).
+2. BeamNG und "BeamNG-Video-Rekorder.cmd" starten. Installiert werden muss nichts.
+3. Im Spiel eine Karte laden und das Replay öffnen. Es darf laufen oder pausieren.
+4. Kamera wählen, im Fenster die Einstellungen prüfen.
+5. "Aufnahme starten". Mit "Stopp" endet die Aufnahme, wann du willst.
+   Aus allen Bildern bis dahin entsteht das Video.
+
+Während der Aufnahme
+- Im Spiel nichts drücken. Ein Kamerawechsel ist im Video als harter Schnitt zu sehen.
+- Anzeigen im Spiel sind ausgeblendet, das Bild bewegt sich sehr langsam. Das ist normal.
+- Das Spielfenster nicht minimieren.
+
+Danach
+- Das Video liegt im Ordner "videos" oder im gewählten Ordner.
+- Deine Grafikeinstellungen werden zurückgesetzt. Ist das Spiel abgestürzt,
+  passiert das beim nächsten Start von BeamNG.
+- Die Bilder werden verlustfrei gepackt und erst gelöscht, wenn das Video fertig ist.
+  Bei wenig Speicherplatz werden Bilder gelöscht, die schon im Video sind.
+- Eine unterbrochene Aufnahme bietet das Programm beim nächsten Start zum Fertigstellen an.
+
+Mehrere Replays nacheinander (Warteschlange)
+- Replay im Spiel öffnen (oder links auswählen), Stelle, Kamera und Einstellungen wählen, "Hinzufügen".
+- Das für jede Aufnahme wiederholen, dann "Alle aufnehmen". Replay und Karte werden selbst geladen.
+
+Schneller aufnehmen
+- "Gleichzeitig speichern" auf "Automatisch" lassen. Der PC speichert dann mehrere Bilder
+  gleichzeitig und ändert die Zahl während der Aufnahme, je nachdem wie viel Leistung frei ist.
+- "Maximum gleichzeitig" ist die Obergrenze (1 bis 12). "Empfohlen" passt zu deinem PC. Nach einer
+  längeren Aufnahme nutzt das Programm dafür den gemessenen Wert.
+- Bilder als "JPG" spart viel Rechenzeit, sie sind dann aber nicht mehr verlustfrei.
+- Entspricht die Auflösung des Videos der des Spielfensters, geht es am schnellsten.
+- Zwischenbilder auf 1, Sichtweite "Wie im Spiel eingestellt".
+
+Bitte zum Testen zurückgeben
+Den Ordner "ergebnisse" und das Video.
