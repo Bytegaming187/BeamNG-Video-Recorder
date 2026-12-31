@@ -369,7 +369,8 @@ def test_window(tmp_path):
     (user / "replays").mkdir()
     (user / "replays/old race.rpl").write_text("x")
     code = (
-        "import sys; sys.path.insert(0, sys.argv[1]); import videorekorder as v, recorder, time\n"
+        "import sys; sys.path.insert(0, sys.argv[1]); import videorekorder as v, recorder, updater, time\n"
+        "updater.find_update = lambda: updater.Release('9.0', 'Neu:\\n- alles', '', 5, '')\n"
         "recorder.game_running = lambda name='': True\n"
         "assert v.parse_time('1:30') == 90 and v.format_time(3725) == '1:02:05'\n"
         "w = v.Window(); end = time.time() + 12\n"
@@ -378,6 +379,8 @@ def test_window(tmp_path):
         "(w.link.root / 'game.txt').write_text('version=5;state=playback;position=5.0;total=90.0;paused=true;camera=chase;replay=replays/b.rpl;end')\n"
         "end = time.time() + 1.5\n"
         "while time.time() < end: w.update(); time.sleep(.05)\n"
+        "assert w.update_window and not w.update_window.on_skip() and not w.update_window\n"
+        "assert v.updater.Choice(v.UPDATES).skip == '9.0'\n"
         "w.on_add(); assert w.queue[0].start == '5.0' and w.queue[0].camera == 'chase', w.queue\n"
         "assert w.queue[0].replay == 'replays/b.rpl' and v.Window.load_queue() == w.queue\n"
         "assert 'old race' in w.replay.options, w.replay.options\n"

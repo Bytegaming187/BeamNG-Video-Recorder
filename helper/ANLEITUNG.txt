@@ -1,12 +1,12 @@
 BeamNG Video Rekorder
 =====================
 
-WICHTIG beim Umstieg von der alten Version: BeamNG vorher beenden,
-dann "BeamNG-Video-Rekorder.cmd" starten und erst danach BeamNG.
+WICHTIG beim Umstieg von einer alten Version: BeamNG vorher beenden,
+dann dieses Programm starten und erst danach BeamNG.
 
 So geht es
-1. Den ganzen Ordner auf den PC mit BeamNG kopieren (nicht vom NAS starten).
-2. BeamNG und "BeamNG-Video-Rekorder.cmd" starten. Installiert werden muss nichts.
+1. Den Installer ausführen und die Pakete wählen. FFmpeg wird zum Aufnehmen gebraucht.
+2. "BeamNG Video Recorder" über das Startmenü oder den Desktop starten, danach BeamNG.
 3. Im Spiel eine Karte laden und das Replay öffnen. Es darf laufen oder pausieren.
 4. Kamera wählen, im Fenster die Einstellungen prüfen.
 5. "Aufnahme starten". Mit "Stopp" endet die Aufnahme, wann du willst.
@@ -18,7 +18,7 @@ Während der Aufnahme
 - Das Spielfenster nicht minimieren.
 
 Danach
-- Das Video liegt im Ordner "videos" oder im gewählten Ordner.
+- "Videos öffnen" zeigt den Ordner mit dem fertigen Video.
 - Deine Grafikeinstellungen werden zurückgesetzt. Ist das Spiel abgestürzt,
   passiert das beim nächsten Start von BeamNG.
 - Die Bilder werden verlustfrei gepackt und erst gelöscht, wenn das Video fertig ist.
@@ -38,5 +38,12 @@ Schneller aufnehmen
 - Entspricht die Auflösung des Videos der des Spielfensters, geht es am schnellsten.
 - Zwischenbilder auf 1, Sichtweite "Wie im Spiel eingestellt".
 
+Updates und Entfernen
+- Gibt es eine neue Version, fragt das Programm beim Start. Ohne deine Zustimmung wird nichts installiert.
+  Mit "Nach Updates suchen" kannst du jederzeit selbst nachsehen.
+- Startet etwas nicht, den Installer noch einmal ausführen. Er findet und repariert beschädigte Dateien.
+- Entfernen: Windows-Einstellungen, Apps, "BeamNG Video Recorder". Deine Videos bleiben erhalten.
+
 Bitte zum Testen zurückgeben
-Den Ordner "ergebnisse" und das Video.
+Das Video und den Ordner "ergebnisse". Er liegt im Installationsordner, bei der Installation
+steht der Pfad im Feld "Ordner".

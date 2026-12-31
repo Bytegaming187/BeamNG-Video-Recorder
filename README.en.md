@@ -1,3 +1,5 @@
+<p align="center"><a href="https://claude.com/claude-code"><img alt="Made with Claude Code" src="https://img.shields.io/badge/Made%20with-Claude%20Code-d97757?style=for-the-badge&logo=claude&logoColor=white"></a></p>
+
 <p align="center"><img src="docs/banner.svg" alt="BeamNG Video Recorder" width="100%"></p>
 
 <p align="center">
@@ -6,7 +8,7 @@
   <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10+-3776ab?logo=python&logoColor=white">
   <img alt="Lua" src="https://img.shields.io/badge/Mod-Lua-2c2d72?logo=lua&logoColor=white">
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/License-MIT-3fb950"></a>
-  <img alt="Status" src="https://img.shields.io/badge/Status-in%20development-d29922">
+  <img alt="v0.01 BETA" src="https://img.shields.io/badge/Version-v0.01%20BETA-d29922">
 </p>
 
 <p align="center"><a href="README.md">Deutsch</a> · <b>English</b></p>
@@ -40,26 +42,30 @@ MP4. Every frame can take as long as it needs and still lands at exactly the rig
 
 ## 🚀 Getting started
 
+**1. Install**
+
+➡️ **[Download the installer](https://github.com/Bytegaming187/BeamNG-Video-Recorder/releases)** (Windows 10 or 11, no administrator rights needed)
+
+<p align="center"><img src="docs/installer.png" alt="Installer with a choice of packages" width="560"></p>
+
+The installer checks what is already there and lets you choose what you need. It is in German on a German Windows and
+in English everywhere else. FFmpeg is downloaded from its
+[original source](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) and compared with a checksum.
+
 > [!NOTE]
-> There is no ready-made download yet. Until then, one command builds the package.
-
-**1. Build the package** (Windows, Python 3.10 or newer and an `ffmpeg.exe`):
-
-```powershell
-git clone https://github.com/Bytegaming187/BeamNG-Video-Recorder.git
-cd BeamNG-Video-Recorder
-python tools/build.py --ffmpeg C:\path\to\ffmpeg.exe
-```
-
-The result is the folder `dist/BeamNG-Video-Rekorder`. It brings its own Python and also runs on other PCs without
-installing anything there.
+> The installer is not signed, so Windows may warn about an unknown publisher. Only download it from this page. The
+> SHA-256 checksum is listed with the release.
 
 **2. Record**
 
-1. Start `BeamNG-Video-Rekorder.cmd`, then BeamNG. The mod installs itself.
+1. Start **BeamNG Video Recorder**, then BeamNG. The mod installs itself.
 2. Open a replay and choose the camera.
 3. Press **Aufnahme starten** (start recording) and leave the game alone.
-4. The finished video is in the folder `videos`.
+4. **Videos öffnen** (open videos) shows the finished video.
+
+**🔄 Updates:** When there is a new version, the program asks at the start whether you want it. Only then it downloads,
+checks and installs it. Videos and settings are kept. Beta users are offered new betas as well. You can switch this off
+in the installer.
 
 ## ⚙️ How it works
 
@@ -74,8 +80,8 @@ flowchart LR
     F --> G[Finished MP4]
 ```
 
-Packing and encoding run while the game already renders the next frame. Mod and program only exchange files, no
-network connection is needed.
+Packing and encoding run while the game already renders the next frame. Mod and program only exchange files.
+The program uses the internet only to look for updates.
 
 ## 📊 Current state
 
@@ -86,10 +92,10 @@ Tested on a laptop with an RTX 3050 Ti and BeamNG.drive 0.41:
 | Recording | 15 seconds, 1440p60, Ultra |
 | Frames | 900 of 900 |
 | Largest timing error | 1.5 ms |
-| Speed (version 3) | about 2 seconds per frame |
+| Speed (earlier test version) | about 2 seconds per frame |
 
 > [!IMPORTANT]
-> Saving several frames at once and the queue (version 5) have only been tested with a simulated game so far, not in
+> **v0.01 BETA:** saving several frames at once and the queue have only been tested with a simulated game so far, not in
 > BeamNG itself. Videos have no sound yet.
 
 ## 🗺️ Roadmap
@@ -100,16 +106,20 @@ Tested on a laptop with an RTX 3050 Ti and BeamNG.drive 0.41:
 - [ ] Motion blur
 - [ ] Record camera changes beforehand, later with keyframes
 - [ ] Sound
-- [ ] Ready-made download, program in English
+- [x] Installer and updates
+- [ ] Program in English
 
 ## 🛠️ For developers
 
 `mod/` holds the mod (Lua), `helper/` the program (Python, standard library only), `tests/` a simulated game with
-automatic tests and `tools/` the build scripts.
+automatic tests, `installer/` the installer (C#) and `tools/` the build scripts.
 
 ```powershell
+python tools/build_installer.py     # installer into dist/
 python -m pytest tests -q
 ```
+
+Building only takes Windows and Python 3.10 or newer, the C# compiler is part of Windows.
 
 The tests need pytest, numpy, Pillow, Lua and FFmpeg, but not BeamNG. Found a bug or have an idea? Open an
 [issue](https://github.com/Bytegaming187/BeamNG-Video-Recorder/issues).

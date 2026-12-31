@@ -7,6 +7,7 @@ The package contains the Python that runs this script, reduced to what the progr
 needs, so nothing has to be installed on the other PC.
 """
 import argparse
+import re
 import shutil
 import sys
 import zipfile
@@ -15,15 +16,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MOD = ROOT / "mod"
 HELPER = ROOT / "helper"
-PROGRAM = ("videorekorder.py", "recorder.py")
+PROGRAM = ("start.pyw", "videorekorder.py", "recorder.py", "updater.py")
 # files of earlier versions of this package
 OBSOLETE = ("videorekorder.ps1", "Probelauf 10 Sekunden.cmd")
 UNUSED = {"site-packages", "test", "tests", "idlelib", "lib2to3", "ensurepip", "turtledemo", "pydoc_data",
-          "distutils", "venv", "__pycache__", "tkinter/test"}
+          "distutils", "venv", "__pycache__",
+          # nothing here uses these; downloads go through the curl.exe of Windows
+          "_ssl.pyd", "libssl-1_1.dll", "libssl-3.dll", "_sqlite3.pyd", "sqlite3.dll", "sqlite3", "_msi.pyd", "msilib"}
 
 CMD = ('@echo off\r\n'
-       'start "" "%~dp0python\\pythonw.exe" -I -c "import sys,runpy; sys.path.insert(0, sys.argv[1]); '
-       'runpy.run_path(sys.argv[1] + \'/videorekorder.py\', run_name=\'__main__\')" "%~dp0programm"\r\n')
+       'start "" "%~dp0python\\pythonw.exe" -I "%~dp0programm\\start.pyw"\r\n')
 
 
 def copy_python(target: Path):
@@ -44,6 +46,10 @@ def copy_python(target: Path):
         x for x in n if x.endswith((".lib", ".sh")) or x in ("tix8.4.3", "nmake", "demos", "tzdata")])
 
 
+def version():
+    return re.search(r'^VERSION = "([\w.-]+)"', (HELPER / "updater.py").read_text(encoding="utf-8"), re.M)[1]
+
+
 def build(target: Path, ffmpeg: Path | None = None, python: bool = True) -> Path:
     target.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(target / "videoRekorder.zip", "w", zipfile.ZIP_DEFLATED) as z:
@@ -57,6 +63,8 @@ def build(target: Path, ffmpeg: Path | None = None, python: bool = True) -> Path
     # BOM so that Notepad on any Windows version shows umlauts correctly
     text = (HELPER / "ANLEITUNG.txt").read_text(encoding="utf-8")
     (target / "ANLEITUNG.txt").write_text(text, encoding="utf-8-sig")
+    shutil.copy2(ROOT / "installer/app.ico", target)
+    (target / "version.txt").write_text(version())
     (target / "BeamNG-Video-Rekorder.cmd").write_bytes(CMD.encode())
     if python:
         copy_python(target / "python")

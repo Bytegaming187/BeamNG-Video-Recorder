@@ -14,11 +14,15 @@ from pathlib import Path
 from tkinter import filedialog, font, messagebox, ttk
 
 import recorder
+import updater
 from recorder import ENCODERS, GB, Job, Link, RecorderError, Settings
 
 BASE = Path(__file__).resolve().parent.parent
 CONFIG = BASE / "einstellungen.json"
 QUEUE = BASE / "warteschlange.json"
+UPDATES = BASE / "updates.json"
+# an installed program lies in a hidden folder, videos should not
+VIDEOS = Path.home() / "Videos/BeamNG Video Recorder" if (BASE / "Uninstall.exe").exists() else BASE / "videos"
 
 SIZES = {"1280 x 720 (HD)": (1280, 720), "1920 x 1080 (Full HD)": (1920, 1080),
          "2560 x 1440 (WQHD)": (2560, 1440), "3840 x 2160 (4K)": (3840, 2160)}
@@ -75,6 +79,8 @@ class Window(tk.Tk):
         super().__init__()
         self.title("BeamNG Video Rekorder")
         self.resizable(False, False)
+        if (BASE / "app.ico").exists():
+            self.iconbitmap(default=str(BASE / "app.ico"))
         # the window is 800 high at normal size; on small screens with 150 % it must still fit
         scaling = float(self.tk.call("tk", "scaling"))
         fitting = 96 / 72 * (self.winfo_screenheight() - 100) / 810
@@ -104,6 +110,12 @@ class Window(tk.Tk):
         threading.Thread(target=self.watch_process, daemon=True).start()
         self.after(50, self.connect)
         self.after(300, self.tick)
+        self.update_choice = updater.Choice(UPDATES)
+        self.update_result = None       # filled by the background thread
+        self.update_window = None
+        self.update_asked = False       # the user pressed the button
+        if self.update_choice.check and not (BASE / ".git").exists():
+            self.search_update()
 
     # -- layout
 
@@ -149,7 +161,7 @@ class Window(tk.Tk):
                   foreground="#555").grid(columnspan=2, sticky="w", pady=(4, 0))
 
         target = self.group(outer, "Speichern", 2, 1)
-        self.output = tk.StringVar(value=s.output if s.output and Path(s.output).is_dir() else str(BASE / "videos"))
+        self.output = tk.StringVar(value=s.output if s.output and Path(s.output).is_dir() else str(VIDEOS))
         ttk.Label(target, text="Ordner für das Video").grid(row=0, column=0, sticky="w")
         ttk.Entry(target, textvariable=self.output, width=42, state="readonly").grid(row=1, column=0, sticky="we")
         change = ttk.Button(target, text="Ändern ...", command=self.choose_folder)
@@ -157,6 +169,11 @@ class Window(tk.Tk):
         self.inputs.append((change, "normal"))
         self.space = tk.StringVar()
         ttk.Label(target, textvariable=self.space, foreground="#555", justify="left").grid(row=3, column=0, sticky="w")
+        ttk.Label(target, text=f"Version {updater.label()}", foreground="#555").grid(
+            row=4, column=0, sticky="w", pady=(24, 0))
+        self.update_button = ttk.Button(target, text="Nach Updates suchen", command=self.on_search_update)
+        self.update_button.grid(row=5, column=0, sticky="w", pady=4)
+        self.inputs.append((self.update_button, "normal"))
 
         waiting = self.group(outer, "Warteschlange (nacheinander aufnehmen)", 3, 0)
         waiting.grid(columnspan=2)
@@ -296,6 +313,35 @@ class Window(tk.Tk):
 
     def save_config(self):
         CONFIG.write_text(json.dumps(asdict(self.settings), indent=1), encoding="utf-8")
+
+    # -- updates
+
+    def on_search_update(self):
+        self.update_asked = True
+        self.search_update()
+
+    def search_update(self):
+        self.update_button.configure(text="Suche ...")
+
+        def work():
+            try:
+                self.update_result = (updater.find_update(), None)
+            except updater.UpdateError as e:
+                self.update_result = (None, str(e))
+        threading.Thread(target=work, daemon=True).start()
+
+    def show_update_result(self):
+        """Called while no recording is running, so a question never disturbs one."""
+        (release, error), self.update_result = self.update_result, None
+        asked, self.update_asked = self.update_asked, False
+        self.update_button.configure(text="Nach Updates suchen")
+        if release and (asked or release.version != self.update_choice.skip):
+            if not self.update_window:
+                self.update_window = UpdateWindow(self, release)
+        elif asked and error:
+            messagebox.showwarning("Updates", error)
+        elif asked:
+            messagebox.showinfo("Updates", f"Du hast schon die neueste Version ({updater.label()}).")
 
     # -- queue
 
@@ -540,6 +586,8 @@ class Window(tk.Tk):
                 self.queue_button.configure(state="normal" if connected and not self.queue_running else "disabled")
                 if not self.asked_recovery:
                     self.offer_recovery()
+            if self.update_result and not self.job and not self.queue_running:
+                self.show_update_result()
         except tk.TclError:
             return
         self.after(300, self.tick)
@@ -565,10 +613,86 @@ class Window(tk.Tk):
         messagebox.showerror("Unerwarteter Fehler", f"{error[1]}\n\nDetails stehen in fehler.txt")
 
 
+class UpdateWindow(tk.Toplevel):
+    """Asks about a new release, downloads it and hands over to the installer."""
+    def __init__(self, parent, release):
+        super().__init__(parent)
+        self.parent, self.release = parent, release
+        self.cancelled = False
+        self.share, self.result = 0, None
+        self.title("Update verfügbar")
+        self.resizable(False, False)
+        self.transient(parent)
+        frame = ttk.Frame(self, padding=14)
+        frame.grid()
+        ttk.Label(frame, text=f"{updater.label(release.version)} ist da", font=("Segoe UI", 12, "bold")).grid(sticky="w")
+        ttk.Label(frame, text=f"Du hast {updater.label()}. Download: {release.size / 1024 ** 2:.0f} MB. "
+                              "Deine Videos und Einstellungen bleiben erhalten.").grid(sticky="w", pady=(2, 8))
+        notes = tk.Text(frame, width=70, height=12, wrap="word", font=("Segoe UI", 9))
+        notes.insert("1.0", release.notes.replace("\r", "").strip() or "Keine Beschreibung vorhanden.")
+        notes.configure(state="disabled")
+        notes.grid(sticky="we")
+        self.bar = ttk.Progressbar(frame, maximum=1)
+        self.bar.grid(sticky="we", pady=8)
+        self.buttons = ttk.Frame(frame)
+        self.buttons.grid(sticky="e")
+        for column, (text, command) in enumerate((("Diese Version überspringen", self.on_skip),
+                                                  ("Später", self.on_close),
+                                                  ("Herunterladen und installieren", self.on_download))):
+            ttk.Button(self.buttons, text=text, command=command).grid(row=0, column=column, padx=(6, 0))
+        self.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.grab_set()     # no recording may start while the question is open
+
+    def on_close(self):
+        self.cancelled = True
+        self.parent.update_window = None
+        self.destroy()
+
+    def on_skip(self):
+        self.parent.update_choice.skip = self.release.version
+        self.parent.update_choice.save()
+        self.on_close()
+
+    def on_download(self):
+        for button in self.buttons.winfo_children()[::2]:
+            button.configure(state="disabled")
+        self.buttons.winfo_children()[1].configure(text="Abbrechen")
+
+        def progress(share):
+            self.share = share
+
+        def work():
+            try:
+                self.result = (updater.download(self.release, progress, lambda: self.cancelled), None)
+            except (updater.UpdateError, OSError) as e:
+                self.result = (None, str(e))
+        threading.Thread(target=work, daemon=True).start()
+        self.after(100, self.follow)
+
+    def follow(self):
+        self.bar.configure(value=self.share)
+        if not self.result:
+            self.after(100, self.follow)
+            return
+        path, error = self.result
+        if error:
+            messagebox.showwarning("Update", error, parent=self)
+            self.on_close()
+            return
+        try:
+            updater.start_installer(path, BASE)
+        except OSError as e:
+            messagebox.showwarning("Update", f"Der Installer ließ sich nicht starten: {e}", parent=self)
+            self.on_close()
+            return
+        self.parent.shutdown()
+
+
 def main():
     try:
         import ctypes
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Bytegaming187.BeamNGVideoRecorder")
         # only one window at a time: two would fight for the same files
         main.mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "BeamNGVideoRekorder")
         if ctypes.windll.kernel32.GetLastError() == 183:
@@ -581,7 +705,8 @@ def main():
     if not (BASE / "ffmpeg.exe").exists():
         root = tk.Tk()
         root.withdraw()
-        messagebox.showerror("BeamNG Video Rekorder", f"ffmpeg.exe fehlt im Ordner {BASE}")
+        messagebox.showerror("BeamNG Video Rekorder", f"ffmpeg.exe fehlt im Ordner {BASE}.\n\nBitte den "
+                             "Installer noch einmal starten und das Paket FFmpeg auswählen.")
         return
     Window().mainloop()
 

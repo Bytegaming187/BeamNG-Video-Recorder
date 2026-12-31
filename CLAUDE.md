@@ -133,6 +133,8 @@ Ziel: Die Kameraregie wird **vor** dem Rendern in Echtzeit aufgezeichnet und bei
 - [ ] Deutsch und Englisch vollständig
 - [ ] Aktuelle Regeln des BeamNG-Repositorys prüfen, besonders zu externen Programmen
 - [ ] Helfer voraussichtlich getrennt von der Mod anbieten, FFmpeg-Lizenz beachten
+- [x] Installer (`installer/`, C#) mit Paketauswahl, Prüfung, Reparatur und Entfernen
+- [x] Update-Suche im Programm (`helper/updater.py`)
 - [ ] Anleitung, Fehlerhilfe und Test auf einem frischen System
 
 ## Gesicherte Erkenntnisse
@@ -197,5 +199,9 @@ Alles wird vorher ausprobiert, hat einen Ersatzweg und steht im Log.
   (vorher `mod/`, `helper/` und `MOD_VERSION` in beiden Teilen abgleichen).
   Die beigelegte `ffmpeg.exe` ist ein GPL-Build, vor einer Veröffentlichung Lizenz klären.
 - Diagnose bauen: `python tools/build_diag.py dist/BeamNG-Diagnose` (nicht selbst auf das NAS legen)
+- Installer bauen: `python tools/build_installer.py`. Version steht nur in `helper/updater.py` (`VERSION`, z. B. `0.01-beta`),
+  Release-Tag ist `v0.01-beta`, Betas sind Prereleases. Reihenfolge: 0.01-beta < 0.01 < 0.02 < 0.1 < 1.0.
+  Die Datei muss `BeamNG-Video-Recorder-Setup-<version>.exe` heißen, sonst findet die Update-Suche sie nicht.
+  FFmpeg wird nie mitgeliefert, sondern mit fester Prüfsumme von gyan.dev (GitHub) geladen.
 - `diag/tests/fake_game.lua` prüft nur die Logik und belegt nichts über die echte BeamNG-API.
 - Ergebnisse vom Test-PC enthalten Kopien von Spieldateien (`gamesrc__*`): nur lesen, nie veröffentlichen.
