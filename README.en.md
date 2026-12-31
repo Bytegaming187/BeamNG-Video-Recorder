@@ -53,8 +53,8 @@ in English everywhere else. FFmpeg is downloaded from its
 [original source](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) and compared with a checksum.
 
 > [!NOTE]
-> The installer is not signed, so Windows may warn about an unknown publisher. Only download it from this page. The
-> SHA-256 checksum is listed with the release.
+> Windows may show "Windows protected your PC". The reason is a missing certificate, the installer works anyway.
+> [Read more](#-windows-warning-and-sha-256)
 
 **2. Record**
 
@@ -69,6 +69,17 @@ in the installer.
 
 ## ⚙️ How it works
 
+A screen capture films whatever your PC manages at that moment. At 15 frames per second, the video stutters too. The
+video recorder turns this around: **the video does not wait for the PC, the replay does.**
+
+1. **Advance:** the mod moves the replay forward by exactly 1/60 second (at 60 FPS).
+2. **Render:** BeamNG calculates this one frame in full quality. Whether it takes 0.1 or 5 seconds does not matter.
+3. **Save:** the frame is saved and step 1 starts again.
+4. **Assemble:** the program turns all frames into a video that shows each of them for exactly 1/60 second.
+
+**Example:** 10 seconds of video at 60 FPS are 600 frames. If your PC needs 2 seconds per frame, the recording takes
+about 20 minutes. The finished video still plays smoothly for 10 seconds.
+
 ```mermaid
 flowchart LR
     A[Replay] --> B[Mod advances by<br/>exactly 1/60 second]
@@ -80,8 +91,38 @@ flowchart LR
     F --> G[Finished MP4]
 ```
 
+**Who does what?**
+
+| Part | Job |
+|---|---|
+| Mod in BeamNG | moves the replay, saves the frames, changes the graphics settings and restores them |
+| Program with a window | takes your settings, starts and watches the recording |
+| FFmpeg | packs the frames and creates the MP4 |
+
 Packing and encoding run while the game already renders the next frame. Mod and program only exchange files.
 The program uses the internet only to look for updates.
+
+## 🔐 Windows warning and SHA-256
+
+**Why does Windows warn?** With a certificate, developers can sign their programs digitally. Such certificates usually
+cost money every year, and this free fan project has **none**. Windows therefore does not know the publisher and warns
+to be on the safe side. The warning does not mean that a virus was found.
+
+**It works anyway:** if you got the installer from the
+[release page](https://github.com/Bytegaming187/BeamNG-Video-Recorder/releases) of this project, click **More info**
+and then **Run anyway**. On Windows 11, "Smart App Control" can block programs without a certificate completely if it is
+switched on. If your virus scanner reports a specific threat, do not start the file and open an
+[issue](https://github.com/Bytegaming187/BeamNG-Video-Recorder/issues).
+
+**What is the SHA-256 of a release?** It is the fingerprint of the file. If even one character of the file changes, the
+value is completely different. It lets you check that your download is complete and unchanged:
+
+```powershell
+Get-FileHash "$HOME\Downloads\BeamNG-Video-Recorder-Setup-0.01-beta.exe"
+```
+
+If it shows the same value as the release, you have exactly that file. Upper and lower case do not matter. This is
+optional: the program compares the value itself for updates, and the installer does the same with FFmpeg.
 
 ## 📊 Current state
 

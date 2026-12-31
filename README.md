@@ -54,8 +54,8 @@ Der Installer prüft, was schon da ist, und du wählst aus, was du brauchst. FFm
 [Originalquelle](https://github.com/GyanD/codexffmpeg/releases/tag/9.1) und vergleicht die Prüfsumme.
 
 > [!NOTE]
-> Der Installer ist nicht signiert. Windows kann deshalb vor einem unbekannten Herausgeber warnen. Lade ihn nur
-> von dieser Seite. Die SHA-256-Prüfsumme steht beim Release.
+> Windows zeigt beim Start vielleicht „Der Computer wurde durch Windows geschützt“. Das liegt am fehlenden
+> Zertifikat, der Installer funktioniert trotzdem. [Mehr dazu](#-windows-warnung-und-sha-256)
 
 **2. Aufnehmen**
 
@@ -72,6 +72,17 @@ bekommt auch neue Betas angeboten. Das lässt sich im Installer abschalten.
 
 ## ⚙️ So funktioniert es
 
+Eine Bildschirmaufnahme filmt mit, was der PC gerade schafft. Schafft er nur 15 Bilder pro Sekunde, ruckelt auch das
+Video. Der Video Recorder dreht das um: **Nicht das Video wartet auf den PC, sondern das Replay.**
+
+1. **Vorrücken:** Die Mod bewegt das Replay um genau 1/60 Sekunde weiter (bei 60 FPS).
+2. **Rendern:** BeamNG berechnet dieses eine Bild in voller Qualität. Ob das 0,1 oder 5 Sekunden dauert, ist egal.
+3. **Speichern:** Das Bild wird gespeichert, und es geht mit Schritt 1 weiter.
+4. **Zusammensetzen:** Das Programm macht aus allen Bildern ein Video, in dem jedes genau 1/60 Sekunde zu sehen ist.
+
+**Beispiel:** 10 Sekunden Video mit 60 FPS sind 600 Bilder. Braucht dein PC 2 Sekunden pro Bild, dauert die Aufnahme
+etwa 20 Minuten. Das fertige Video läuft trotzdem 10 Sekunden lang flüssig.
+
 ```mermaid
 flowchart LR
     A[Replay] --> B[Mod rückt genau<br/>1/60 Sekunde vor]
@@ -83,8 +94,38 @@ flowchart LR
     F --> G[Fertige MP4]
 ```
 
+**Wer macht was?**
+
+| Teil | Aufgabe |
+|---|---|
+| Mod in BeamNG | bewegt das Replay, speichert die Bilder, stellt die Grafik um und wieder zurück |
+| Programm mit Fenster | nimmt deine Einstellungen an, startet und überwacht die Aufnahme |
+| FFmpeg | packt die Bilder und macht daraus die MP4 |
+
 Packen und Kodieren laufen, während das Spiel schon das nächste Bild rendert. Mod und Programm tauschen sich nur
 über Dateien aus. Ins Internet geht das Programm nur für die Update-Suche.
+
+## 🔐 Windows-Warnung und SHA-256
+
+**Warum warnt Windows?** Mit einem Zertifikat kann ein Entwickler seine Programme digital unterschreiben. Solche
+Zertifikate kosten in der Regel jedes Jahr Geld, und dieses kostenlose Fanprojekt hat **keins**. Windows kennt den
+Herausgeber deshalb nicht und warnt vorsichtshalber. Die Warnung bedeutet nicht, dass ein Virus gefunden wurde.
+
+**Es geht trotzdem:** Wenn du den Installer von der
+[Release-Seite](https://github.com/Bytegaming187/BeamNG-Video-Recorder/releases) dieses Projekts hast, klicke auf
+**Weitere Informationen** und dann auf **Trotzdem ausführen**. Ist unter Windows 11 die „Intelligente App-Steuerung“
+eingeschaltet, kann sie Programme ohne Zertifikat ganz blockieren. Meldet dein Virenscanner einen konkreten Fund,
+starte die Datei nicht und schreib ein [Issue](https://github.com/Bytegaming187/BeamNG-Video-Recorder/issues).
+
+**Was ist die SHA-256 beim Release?** Das ist der Fingerabdruck der Datei. Ändert sich an der Datei auch nur ein
+Zeichen, kommt ein völlig anderer Wert heraus. Damit kannst du prüfen, ob dein Download vollständig und unverändert ist:
+
+```powershell
+Get-FileHash "$HOME\Downloads\BeamNG-Video-Recorder-Setup-0.01-beta.exe"
+```
+
+Steht dort derselbe Wert wie beim Release, hast du genau diese Datei. Groß- und Kleinschreibung ist egal. Das ist
+freiwillig: Bei Updates vergleicht das Programm den Wert selbst, und der Installer macht dasselbe mit FFmpeg.
 
 ## 📊 Stand der Dinge
 

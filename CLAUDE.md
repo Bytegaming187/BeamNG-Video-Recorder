@@ -134,6 +134,7 @@ Ziel: Die Kameraregie wird **vor** dem Rendern in Echtzeit aufgezeichnet und bei
 - [ ] Aktuelle Regeln des BeamNG-Repositorys prüfen, besonders zu externen Programmen
 - [ ] Helfer voraussichtlich getrennt von der Mod anbieten, FFmpeg-Lizenz beachten
 - [x] Installer (`installer/`, C#) mit Paketauswahl, Prüfung, Reparatur und Entfernen
+  (v0.01 BETA laut Nutzer in Ordnung; nicht signiert, Windows-Warnung ist in der README erklärt)
 - [x] Update-Suche im Programm (`helper/updater.py`)
 - [ ] Anleitung, Fehlerhilfe und Test auf einem frischen System
 
