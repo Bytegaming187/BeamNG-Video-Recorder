@@ -54,7 +54,7 @@ in English everywhere else. FFmpeg is downloaded from its
 
 > [!NOTE]
 > Windows may show "Windows protected your PC". The reason is a missing certificate, the installer works anyway.
-> [Read more](#-windows-warning-and-sha-256)
+> [Read more](#-windows-warning)
 
 **2. Record**
 
@@ -69,40 +69,41 @@ in the installer.
 
 ## ⚙️ How it works
 
-A screen capture films whatever your PC manages at that moment. At 15 frames per second, the video stutters too. The
-video recorder turns this around: **the video does not wait for the PC, the replay does.**
+### Why the video does not stutter
 
-1. **Advance:** the mod moves the replay forward by exactly 1/60 second (at 60 FPS).
-2. **Render:** BeamNG calculates this one frame in full quality. Whether it takes 0.1 or 5 seconds does not matter.
-3. **Save:** the frame is saved and step 1 starts again.
-4. **Assemble:** the program turns all frames into a video that shows each of them for exactly 1/60 second.
+A normal screen capture runs live. If your PC only manages 15 frames per second, the video has only 15 as well.
+
+The video recorder does **not record live**. A replay can be stopped and moved forward in tiny steps. BeamNG gets all
+the time it needs for each frame, and only then continues with the next one.
+
+<p align="center"><img src="docs/zeit.en.svg" alt="While recording every frame takes a different time, in the video all are shown equally long" width="100%"></p>
 
 **Example:** 10 seconds of video at 60 FPS are 600 frames. If your PC needs 2 seconds per frame, the recording takes
 about 20 minutes. The finished video still plays smoothly for 10 seconds.
 
-```mermaid
-flowchart LR
-    A[Replay] --> B[Mod advances by<br/>exactly 1/60 second]
-    B --> C[BeamNG takes its time<br/>to render the frame]
-    C --> D[Save the frame]
-    D --> B
-    D --> E[Pack without loss]
-    E --> F[Encode the video]
-    F --> G[Finished MP4]
-```
+### Who does what
 
-**Who does what?**
+Three parts work together: the **mod** in the game, the **program** next to it and **FFmpeg** for the video.
 
-| Part | Job |
-|---|---|
-| Mod in BeamNG | moves the replay, saves the frames, changes the graphics settings and restores them |
-| Program with a window | takes your settings, starts and watches the recording |
-| FFmpeg | packs the frames and creates the MP4 |
+<p align="center"><img src="docs/ablauf.en.svg" alt="How BeamNG, mod, program and FFmpeg work together" width="100%"></p>
 
-Packing and encoding run while the game already renders the next frame. Mod and program only exchange files.
-The program uses the internet only to look for updates.
+**🖥️ The program** is the window you use. It copies the mod into BeamNG by itself. When you start a recording, it puts
+an order into a shared folder **(1)**. Then it watches everything and shows you the progress and the remaining time.
 
-## 🔐 Windows warning and SHA-256
+**🧩 The mod** runs invisibly in BeamNG and waits for that order. It remembers your graphics settings and switches to the
+level you chose **(2)**. Then it moves the replay forward a tiny bit **(3)**, saves the frame **(4)** and starts again at
+(3). At the end it restores your graphics **(5)**. Without an order it does nothing.
+
+**🎞️ FFmpeg** is a well-known free video tool controlled by the program. It packs the frames without loss **(6)** and
+turns them into pieces of video **(7)** while the game keeps rendering. Finally it joins everything into one MP4
+**(8)**. The remaining frames are only deleted once the video is finished. If disk space runs low, frames that are
+already in the video are deleted earlier.
+
+**Why two programs?** A mod can control the replay and the camera in BeamNG, but it cannot create an MP4. The program can
+create videos, but it cannot reach into the game. Together they can do both. They only exchange files on your PC, and the
+program uses the internet only to look for updates.
+
+## 🔐 Windows warning
 
 **Why does Windows warn?** With a certificate, developers can sign their programs digitally. Such certificates usually
 cost money every year, and this free fan project has **none**. Windows therefore does not know the publisher and warns
@@ -114,19 +115,9 @@ and then **Run anyway**. On Windows 11, "Smart App Control" can block programs w
 switched on. If your virus scanner reports a specific threat, do not start the file and open an
 [issue](https://github.com/Bytegaming187/BeamNG-Video-Recorder/issues).
 
-**What is the SHA-256 of a release?** It is the fingerprint of the file. If even one character of the file changes, the
-value is completely different. It lets you check that your download is complete and unchanged:
-
-```powershell
-Get-FileHash "$HOME\Downloads\BeamNG-Video-Recorder-Setup-0.01-beta.exe"
-```
-
-If it shows the same value as the release, you have exactly that file. Upper and lower case do not matter. This is
-optional: the program compares the value itself for updates, and the installer does the same with FFmpeg.
-
 ## 📊 Current state
 
-Tested on a laptop with an RTX 3050 Ti and BeamNG.drive 0.41:
+Tested on a PC with an RTX 3050 Ti and BeamNG.drive 0.41:
 
 | | Result |
 |---|---|

@@ -55,7 +55,7 @@ Der Installer prüft, was schon da ist, und du wählst aus, was du brauchst. FFm
 
 > [!NOTE]
 > Windows zeigt beim Start vielleicht „Der Computer wurde durch Windows geschützt“. Das liegt am fehlenden
-> Zertifikat, der Installer funktioniert trotzdem. [Mehr dazu](#-windows-warnung-und-sha-256)
+> Zertifikat, der Installer funktioniert trotzdem. [Mehr dazu](#-windows-warnung)
 
 **2. Aufnehmen**
 
@@ -72,38 +72,40 @@ bekommt auch neue Betas angeboten. Das lässt sich im Installer abschalten.
 
 ## ⚙️ So funktioniert es
 
-Eine Bildschirmaufnahme filmt mit, was der PC gerade schafft. Schafft er nur 15 Bilder pro Sekunde, ruckelt auch das
-Video. Der Video Recorder dreht das um: **Nicht das Video wartet auf den PC, sondern das Replay.**
+### Warum das Video nicht ruckelt
 
-1. **Vorrücken:** Die Mod bewegt das Replay um genau 1/60 Sekunde weiter (bei 60 FPS).
-2. **Rendern:** BeamNG berechnet dieses eine Bild in voller Qualität. Ob das 0,1 oder 5 Sekunden dauert, ist egal.
-3. **Speichern:** Das Bild wird gespeichert, und es geht mit Schritt 1 weiter.
-4. **Zusammensetzen:** Das Programm macht aus allen Bildern ein Video, in dem jedes genau 1/60 Sekunde zu sehen ist.
+Eine normale Bildschirmaufnahme läuft live mit. Schafft dein PC nur 15 Bilder pro Sekunde, hat auch das Video nur 15.
 
-**Beispiel:** 10 Sekunden Video mit 60 FPS sind 600 Bilder. Braucht dein PC 2 Sekunden pro Bild, dauert die Aufnahme
-etwa 20 Minuten. Das fertige Video läuft trotzdem 10 Sekunden lang flüssig.
+Der Video Recorder nimmt **nicht live** auf. Ein Replay lässt sich nämlich anhalten und in winzigen Schritten
+weiterbewegen. BeamNG bekommt so für jedes Bild alle Zeit, die es braucht. Erst danach geht es zum nächsten.
 
-```mermaid
-flowchart LR
-    A[Replay] --> B[Mod rückt genau<br/>1/60 Sekunde vor]
-    B --> C[BeamNG rendert<br/>das Bild in Ruhe]
-    C --> D[Bild speichern]
-    D --> B
-    D --> E[Verlustfrei packen]
-    E --> F[Video kodieren]
-    F --> G[Fertige MP4]
-```
+<p align="center"><img src="docs/zeit.de.svg" alt="Beim Aufnehmen dauert jedes Bild unterschiedlich lange, im Video sind alle gleich lang zu sehen" width="100%"></p>
 
-**Wer macht was?**
+**Rechenbeispiel:** 10 Sekunden Video mit 60 FPS sind 600 Bilder. Braucht dein PC 2 Sekunden pro Bild, dauert die
+Aufnahme etwa 20 Minuten. Das fertige Video läuft trotzdem 10 Sekunden lang flüssig.
 
-| Teil | Aufgabe |
-|---|---|
-| Mod in BeamNG | bewegt das Replay, speichert die Bilder, stellt die Grafik um und wieder zurück |
-| Programm mit Fenster | nimmt deine Einstellungen an, startet und überwacht die Aufnahme |
-| FFmpeg | packt die Bilder und macht daraus die MP4 |
+### Wer dabei was macht
 
-Packen und Kodieren laufen, während das Spiel schon das nächste Bild rendert. Mod und Programm tauschen sich nur
-über Dateien aus. Ins Internet geht das Programm nur für die Update-Suche.
+Drei Teile arbeiten zusammen: die **Mod** im Spiel, das **Programm** daneben und **FFmpeg** für das Video.
+
+<p align="center"><img src="docs/ablauf.de.svg" alt="Zusammenspiel von BeamNG, Mod, Programm und FFmpeg" width="100%"></p>
+
+**🖥️ Das Programm** ist das Fenster, das du bedienst. Es kopiert die Mod selbst in BeamNG. Drückst du auf „Aufnahme
+starten“, legt es einen Auftrag in einen gemeinsamen Ordner **(1)**. Danach überwacht es alles und zeigt dir
+Fortschritt und Restzeit.
+
+**🧩 Die Mod** läuft unsichtbar in BeamNG und wartet auf diesen Auftrag. Sie merkt sich deine Grafikeinstellungen und
+stellt die gewünschte Stufe ein **(2)**. Dann rückt sie das Replay ein winziges Stück vor **(3)**, speichert das Bild
+**(4)** und fängt wieder bei (3) an. Am Ende stellt sie deine Grafik zurück **(5)**. Ohne Auftrag macht sie nichts.
+
+**🎞️ FFmpeg** ist ein bekanntes, kostenloses Video-Werkzeug, das vom Programm gesteuert wird. Es packt die Bilder ohne
+Qualitätsverlust **(6)** und macht daraus Videostücke **(7)**, während das Spiel schon weiterrendert. Zum Schluss fügt
+es alles zu einer MP4 zusammen **(8)**. Erst wenn das Video fertig ist, werden die übrigen Bilder gelöscht. Nur bei
+wenig Speicherplatz verschwinden Bilder früher, die schon im Video sind.
+
+**Warum zwei Programme?** Eine Mod kann in BeamNG das Replay und die Kamera steuern, aber keine MP4 erzeugen. Das
+Programm kann Videos erzeugen, aber nicht ins Spiel hineingreifen. Zusammen klappt beides. Sie tauschen nur Dateien auf
+deinem PC aus, ins Internet geht das Programm nur für die Update-Suche.
 
 ## 🔐 Windows-Warnung
 
