@@ -117,9 +117,6 @@ Herausgeber deshalb nicht und warnt vorsichtshalber. Die Warnung bedeutet nicht,
 eingeschaltet, kann sie Programme ohne Zertifikat ganz blockieren. Meldet dein Virenscanner einen konkreten Fund,
 starte die Datei nicht und schreib ein [Issue](https://github.com/Bytegaming187/BeamNG-Video-Recorder/issues).
 
-Steht dort derselbe Wert wie beim Release, hast du genau diese Datei. Groß- und Kleinschreibung ist egal. Das ist
-freiwillig: Bei Updates vergleicht das Programm den Wert selbst, und der Installer macht dasselbe mit FFmpeg.
-
 ## 📊 Stand der Dinge
 
 Getestet auf einem PC mit RTX 3050 Ti und BeamNG.drive 0.41:
