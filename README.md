@@ -105,7 +105,7 @@ flowchart LR
 Packen und Kodieren laufen, während das Spiel schon das nächste Bild rendert. Mod und Programm tauschen sich nur
 über Dateien aus. Ins Internet geht das Programm nur für die Update-Suche.
 
-## 🔐 Windows-Warnung und SHA-256
+## 🔐 Windows-Warnung
 
 **Warum warnt Windows?** Mit einem Zertifikat kann ein Entwickler seine Programme digital unterschreiben. Solche
 Zertifikate kosten in der Regel jedes Jahr Geld, und dieses kostenlose Fanprojekt hat **keins**. Windows kennt den
@@ -117,19 +117,12 @@ Herausgeber deshalb nicht und warnt vorsichtshalber. Die Warnung bedeutet nicht,
 eingeschaltet, kann sie Programme ohne Zertifikat ganz blockieren. Meldet dein Virenscanner einen konkreten Fund,
 starte die Datei nicht und schreib ein [Issue](https://github.com/Bytegaming187/BeamNG-Video-Recorder/issues).
 
-**Was ist die SHA-256 beim Release?** Das ist der Fingerabdruck der Datei. Ändert sich an der Datei auch nur ein
-Zeichen, kommt ein völlig anderer Wert heraus. Damit kannst du prüfen, ob dein Download vollständig und unverändert ist:
-
-```powershell
-Get-FileHash "$HOME\Downloads\BeamNG-Video-Recorder-Setup-0.01-beta.exe"
-```
-
 Steht dort derselbe Wert wie beim Release, hast du genau diese Datei. Groß- und Kleinschreibung ist egal. Das ist
 freiwillig: Bei Updates vergleicht das Programm den Wert selbst, und der Installer macht dasselbe mit FFmpeg.
 
 ## 📊 Stand der Dinge
 
-Getestet auf einem Laptop mit RTX 3050 Ti und BeamNG.drive 0.41:
+Getestet auf einem PC mit RTX 3050 Ti und BeamNG.drive 0.41:
 
 | | Ergebnis |
 |---|---|
