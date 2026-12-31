@@ -57,3 +57,7 @@ Mehr dazu steht in der [Anleitung](helper/ANLEITUNG.txt).
 Tests: `python -m pytest tests -q` (braucht pytest, numpy, Pillow, Lua und FFmpeg).
 
 Dies ist ein inoffizielles Fanprojekt und steht in keiner Verbindung zur BeamNG GmbH.
+
+## Lizenz
+
+[MIT](LICENSE). FFmpeg und Python gehören nicht zu diesem Repository und haben eigene Lizenzen.
