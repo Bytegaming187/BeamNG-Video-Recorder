@@ -21,15 +21,25 @@ Danach
 - "Videos öffnen" zeigt den Ordner mit dem fertigen Video.
 - Deine Grafikeinstellungen werden zurückgesetzt. Ist das Spiel abgestürzt,
   passiert das beim nächsten Start von BeamNG.
-- Die Bilder werden verlustfrei gepackt und erst gelöscht, wenn das Video fertig ist.
-  Bei wenig Speicherplatz werden Bilder gelöscht, die schon im Video sind.
+- Jedes Bild wird geprüft. Fehlerhafte nimmt das Programm am Ende von selbst neu auf.
+- Bilder werden erst gelöscht, wenn sie im Video sind. Mit "Zusätzlich verlustfreie Dateien" bleibt
+  bis zum Schluss eine verlustfreie Fassung liegen. Das Video sieht gleich aus, es dauert nur länger.
 - Eine unterbrochene Aufnahme bietet das Programm beim nächsten Start zum Fertigstellen an.
 
 Mehrere Replays nacheinander (Warteschlange)
 - Replay im Spiel öffnen (oder links auswählen), Stelle, Kamera und Einstellungen wählen, "Hinzufügen".
 - Das für jede Aufnahme wiederholen, dann "Alle aufnehmen". Replay und Karte werden selbst geladen.
 
+Ton
+- Nach den Bildern läuft das Replay noch einmal in normalem Tempo, dabei wird der Ton aufgenommen.
+  BeamNG bitte im Vordergrund lassen und nicht stummschalten. "Stopp" überspringt den Ton.
+- Ab Windows 10 (Version 2004) wird nur BeamNG aufgenommen, sonst alles, was der PC abspielt.
+
 Schneller aufnehmen
+- "Tempo: Schnell" nimmt in der Größe des Spielfensters auf, das Programm rechnet auf die gewählte
+  Auflösung hoch. Etwas weniger scharf, hilft vor allem bei Grafikkarten mit wenig Speicher (4 GB).
+- "Gemeinsam verarbeiten" ist die Zahl der Bilder pro Gruppe (10 bis 120). Größere Gruppen sind etwas
+  schneller, kleinere brauchen weniger Speicherplatz.
 - "Gleichzeitig speichern" auf "Automatisch" lassen. Der PC speichert dann mehrere Bilder
   gleichzeitig und ändert die Zahl während der Aufnahme, je nachdem wie viel Leistung frei ist.
 - "Maximum gleichzeitig" ist die Obergrenze (1 bis 12). "Empfohlen" passt zu deinem PC. Nach einer
@@ -37,6 +47,10 @@ Schneller aufnehmen
 - Bilder als "JPG" spart viel Rechenzeit, sie sind dann aber nicht mehr verlustfrei.
 - Entspricht die Auflösung des Videos der des Spielfensters, geht es am schnellsten.
 - Zwischenbilder auf 1, Sichtweite "Wie im Spiel eingestellt".
+
+Wenn etwas schiefgeht
+- Nach einem Absturz oder Fehler entsteht ein Absturzbericht (.log) im Ordner "ergebnisse". Im Fenster
+  erscheint dann ein Knopf dafür. Benutzername, PC-Name und Netzwerkpfade werden darin ersetzt.
 
 Updates und Entfernen
 - Gibt es eine neue Version, fragt das Programm beim Start. Ohne deine Zustimmung wird nichts installiert.

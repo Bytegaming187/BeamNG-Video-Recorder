@@ -31,7 +31,9 @@ Ein Bild darf beliebig lange dauern, das fertige Video läuft trotzdem mit exakt
    weiter, speichert das jeweils vorige Bild und meldet den Fortschritt. Startet nur auf Auftrag.
 2. **Programm (Python, `helper/`)**: `videorekorder.py` ist das Fenster (tkinter), `recorder.py` der Kern.
    Nur Standardbibliothek. Das Paket enthält ein eigenes Python, auf dem Test-PC wird nichts installiert.
-   Gleichzeitig laufende Stufen: Bilder -> FFV1 (verlustfrei, `pack/`) -> Videoteile (`video/`) -> MP4.
+   `sound.py` nimmt den Ton auf (WASAPI über ctypes), `report.py` schreibt den Absturzbericht.
+   Gleichzeitig laufende Stufen: Bilder prüfen -> Videoteile (`video/`, Gruppen von 50) -> MP4. Schlägt das direkte
+   Kodieren fehl (oder auf Wunsch), entsteht vorher FFV1 (verlustfrei, `pack/`). Beide Wege geben bitgleiche Videos.
    Fertige Teile heißen `<erstes Bild>_<Anzahl>`, daraus lässt sich eine unterbrochene Aufnahme fortsetzen.
 3. **Austausch über Dateien** im BeamNG-Benutzerordner `videoRekorder/`: `job.txt` (Auftrag), `heartbeat.txt`
    (Programm lebt), `game.txt` (Replay und Stelle), `info.txt` (Grafikstufen), `restore.txt` (gesicherte Grafik),
@@ -42,7 +44,7 @@ Struktur:
 ```
 mod/        Inhalt der Mod-ZIP
 helper/     Programm (Fenster und Kern) für den PC mit BeamNG und Anleitung
-tests/      Simuliertes Spiel und Tests für Mod und Helfer
+tests/      Simuliertes Spiel und Tests (nur lokal, im Repo vom Nutzer gelöscht: nicht wieder hochladen)
 tools/      Build-Skripte
 diag/       Diagnose-Mod aus Phase 0
 ```
@@ -58,7 +60,12 @@ diag/       Diagnose-Mod aus Phase 0
    nach gemessenem Tempo, Prozessorlast und freiem Speicher und schreibt es in `<job>/parallel.txt`.
    Das empfohlene Maximum kommt aus `leistung.json` (gemessen) oder aus `recommend_parallel` (Threads, RAM).
    Welcher Weg schneller ist, misst die Mod vor jeder Aufnahme. Danach Punkt 1 und 2 als Weg "view".
-5. Nur wenn das Packen nicht nachkommt, hält das Replay an. Ersatzweg ohne eigene Ansicht: anhalten, Screenshot.
+5. Nach dem letzten Bild: Zustand `verify`. Das Programm prüft jedes Bild (PNG-Prüfsummen, Helligkeitsausreißer) und
+   schreibt fehlerhafte in `retake.txt`, die Mod nimmt sie neu auf (`approach`: 1,5 s vorher einsteigen). `checked.txt` beendet das.
+   Was sich nicht neu aufnehmen lässt, wird durch das Nachbarbild ersetzt und gemeldet.
+6. Zustand `sound`: Grafik zurücksetzen, Replay einmal in normalem Tempo. Uhrenabgleich über `sound_clock.txt`
+   (`os.clock` gegen QPC), Positionen in `sound_log.txt`. Fehler beim Ton dürfen das Video nie gefährden.
+7. Nur wenn das Packen nicht nachkommt, hält das Replay an. Ersatzweg ohne eigene Ansicht: anhalten, Screenshot.
 
 ## Regeln
 
@@ -90,7 +97,8 @@ diag/       Diagnose-Mod aus Phase 0
 - [x] Probelauf (10 Sekunden) am 31.12.2026: 600 Bilder, Helligkeit stimmt, aber 2,5 s pro Bild und Ruckler
 - [x] Zweiter Test: Absturz durch BMP, in Version 3 behoben
 - [x] Dritter Test (Version 3): 900 Bilder, 1440p60, laut Nutzer "perfekt", Grafik zurückgesetzt, aber 2,0 s pro Bild
-- [ ] Vierter Test (Version 5): paralleles Speichern, gewählter Weg und Tempo prüfen
+- [x] Vierter Test (Version 5, 01.01.2027): 600 Bilder, aber Weg "view" mit 2,1 s pro Bild, parallel war nicht möglich
+- [ ] Fünfter Test (Version 6): "Tempo: Schnell", 1080p, Ton, Kamerasprünge (`camera.txt`)
 - [ ] Ganzes Replay auf dem Test-PC
 
 **Fertig, wenn:** 10 Sekunden Replay genau 600 Bilder und eine flüssige 1440p60-MP4 ergeben.
@@ -106,6 +114,12 @@ diag/       Diagnose-Mod aus Phase 0
 - [x] Unterbrochene Aufnahme als Video fertigstellen
 - [ ] Nach Absturz beim letzten vollständigen Bild weiterrendern
 - [x] Optional PC nach Abschluss herunterfahren
+
+### GitHub-Issues (P3 = höchste, P1 = niedrigste Priorität)
+Alles in Version 6 (v0.02 BETA) eingebaut und mit dem simulierten Spiel getestet, **im Spiel noch nicht geprüft**:
+- [x] #6 Renderdauer, #3 Parallel/Gruppen, #4 fehlerhafte Bilder neu aufnehmen, #1 Ton, #11 Absturzbericht
+- [ ] P2: #5 Performance-Monitor, #7 BeamNG-Version in den Releases und im Updater, Changelogs
+- [ ] P1: #2 Wiki, #8 Entwickler-API, #10 Sicherheitsrichtlinie
 
 ### Phase 4: Motion Blur
 - [ ] Mehrere Zwischenbilder pro Videobild rendern und mischen (z. B. 8 oder 16)
@@ -125,8 +139,8 @@ Ziel: Die Kameraregie wird **vor** dem Rendern in Echtzeit aufgezeichnet und bei
   vorhandenen `set…`-Funktionen als "camera function" in `info.txt`)
 
 ### Phase 6: Ton
-- [ ] Replay zusätzlich in Echtzeit auf niedriger Grafik abspielen und nur den Ton aufnehmen
-- [ ] Ton automatisch mit dem Video synchronisieren
+- [x] Replay zusätzlich in Echtzeit mit normaler Grafik abspielen und nur den Ton aufnehmen (im Spiel noch nicht geprüft)
+- [x] Ton automatisch mit dem Video synchronisieren (Versatz durch die Tonpuffer des Spiels noch messen)
 - [ ] Bei Kamerafahrten denselben Kamerapfad für die Tonaufnahme verwenden
 
 ### Phase 7: Veröffentlichung
@@ -185,6 +199,20 @@ Aus dem dritten Test (Version 3, 15 s in 1440p60 mit "Ultra", 31.12.2026):
 - `createScreenshot2(p)` liefert eine Nummer, danach ruft die Engine `screenshot.screenshotTaken(id)` und
   `screenshot.screenshotSaved(id, result, datei)` auf (aus `screenshot.lua`).
 - `core_replay.loadFile(datei, autoplay)` lädt auch die passende Karte.
+
+Aus dem vierten Test (Version 5, 10 s in 1440p60 mit "Ultra", 01.01.2027):
+- `getMaxSafeScreenshotSuperSampling` erlaubt auf der 4-GB-Karte keinen Faktor 2. `createScreenshot2` geht dort also nur in
+  Fenstergröße. Deshalb gibt es "Tempo: Schnell" (Faktor 1, Programm rechnet hoch).
+- 600 Bilder in 1255 s, davon 1185 s `view:saveToDisk`. 608 Zwischenschritte ohne Bild.
+- Der Filter in `extensions.hook` wirkt: 3372 Dateimeldungen abgefangen. `core_camera.setByName` existiert.
+- Kamera "external" springt in den ersten ca. 30 Bildern stark und später leicht. Verdacht: eine andere Mod im Spiel legt
+  einen Wackelfilter über alle Kameras. `camera.txt` zeichnet ab Version 6 Position und Zeitschritt auf.
+- `beamng.log` hat Zeilen `Zeit|Stufe|Quelle|Text`, Absturzdateien liegen in `temp/crashReports`.
+
+Auf dem Entwicklungs-PC gemessen (Version 6, 1440p):
+- Direkt kodieren statt FFV1 dazwischen: 0,08 statt 0,40 s Rechenzeit pro Bild, Video bitgleich (gleiche MD5).
+- Gruppen von 10 / 25 / 50 Bildern: 2,9 / 2,0 / 1,8 s für 50 Bilder. Bildprüfung: ca. 8 ms pro Bild.
+- Tonaufnahme eines einzelnen Programms funktioniert unter Windows 10 19045, andere Programme sind nicht zu hören.
 
 Noch **nicht** im Spiel geprüft (Version 4): ob die Engine wirklich im Hintergrund und parallel speichert,
 Bildeindruck mit Faktor 2, Filter in `extensions.hook`, `core_camera.setByName`, Laden aus der Warteschlange.

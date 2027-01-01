@@ -33,9 +33,12 @@ richtigen Stelle.
 - 🎨 **Ultra nur für die Aufnahme:** Deine Grafikeinstellungen werden gesichert und danach zurückgesetzt
 - ⏱️ **Start und Stopp, wann du willst,** ab jeder Stelle im Replay und mit jeder Länge
 - ⚡ **Mehrere Bilder gleichzeitig speichern:** Das Programm regelt die Zahl nach freier Leistung und empfiehlt ein Maximum
+- 🔊 **Ton:** Das Replay läuft danach einmal in normalem Tempo, aufgenommen wird nur BeamNG
+- 🔍 **Jedes Bild wird geprüft:** Fehlerhafte Bilder nimmt das Programm automatisch neu auf
 - 📋 **Warteschlange:** mehrere Replays nacheinander aufnehmen, auf Wunsch fährt der PC danach herunter
-- 💾 **Platzsparend:** Bilder werden verlustfrei gepackt und nach dem fertigen Video gelöscht
-- 🛟 **Unterbrochen?** Aus den schon fertigen Bildern lässt sich trotzdem ein Video machen
+- 💾 **Platzsparend:** Bilder werden laufend ins Video übernommen und danach gelöscht
+- 🛟 **Unterbrochen?** Aus den schon fertigen Bildern lässt sich trotzdem ein Video machen, und ein Absturzbericht
+  (.log) hilft bei der Ursache
 
 ## 🖥️ Das Programm
 
@@ -135,8 +138,8 @@ Getestet auf einem PC mit RTX 3050 Ti und BeamNG.drive 0.41:
 | Tempo (frühere Testversion) | rund 2 Sekunden pro Bild |
 
 > [!IMPORTANT]
-> **v0.01 BETA:** Das gleichzeitige Speichern und die Warteschlange sind bisher nur mit einem simulierten Spiel
-> getestet, noch nicht in BeamNG selbst. Das Video hat noch keinen Ton.
+> **v0.02 BETA:** Ton, Neuaufnahme fehlerhafter Bilder, gleichzeitiges Speichern und Warteschlange sind bisher nur mit
+> einem simulierten Spiel getestet, noch nicht in BeamNG selbst.
 
 ## 🗺️ Roadmap
 
@@ -145,7 +148,7 @@ Getestet auf einem PC mit RTX 3050 Ti und BeamNG.drive 0.41:
 - [x] Warteschlange und Herunterfahren
 - [ ] Motion Blur
 - [ ] Kamerawechsel vorher aufzeichnen, später mit Keyframes
-- [ ] Ton
+- [x] Ton (wird noch in BeamNG getestet)
 - [x] Installer und Updates
 - [ ] Programm auch auf Englisch
 

@@ -12,7 +12,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-VERSION = "0.01-beta"
+VERSION = "0.02-beta"
 REPOSITORY = "Bytegaming187/BeamNG-Video-Recorder"
 RELEASES = f"https://api.github.com/repos/{REPOSITORY}/releases?per_page=20"
 DOWNLOADS = f"https://github.com/{REPOSITORY}/releases/download/"

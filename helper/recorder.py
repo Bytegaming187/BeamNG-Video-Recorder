@@ -3,14 +3,17 @@
 Only the standard library is used. The window is in videorekorder.py.
 
 Pipeline, all stages at the same time:
-  game: renders image N+1 while several get saved   frames/frame_000123.png
-  pack: images -> FFV1 (lossless), images deleted    pack/000120_120.mkv
-  code: FFV1 -> video part                           video/000120_120.mp4
-  end:  parts -> one MP4, frame count checked, temporary files deleted
+  game:  renders image N+1 while several get saved    frames/frame_000123.png
+  check: every image is complete and no flash         holes, taken again at the end
+  code:  group of images -> video part, images deleted  video/000120_50.mp4
+         if that fails: images -> FFV1 (lossless) first  pack/000120_50.mkv
+  sound: the replay runs once more in normal speed    sound.wav
+  end:   parts -> one MP4, frame count checked, temporary files deleted
 A finished file always has its final name, so the state can be read from the disk.
 """
 import ctypes
 import filecmp
+import hashlib
 import json
 import os
 import re
@@ -18,13 +21,19 @@ import shutil
 import subprocess
 import threading
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-MOD_VERSION = 5
-PACK_FRAMES = 120
+import report
+import sound
+
+MOD_VERSION = 6
+GROUP = 50                  # images per video part if the user does not choose
+MAX_RETAKES = 60            # more broken images than that are a problem of the computer
+RETAKE_ROUNDS = 2
 GB = 1024 ** 3
 MOST_PARALLEL = 12
 PROCESS_NAME = "BeamNG.drive*"
@@ -60,6 +69,10 @@ class Settings:
     replay: str = ""            # replay to open, empty = the one that is open
     camera: str = ""            # camera for a replay from the queue
     pack_workers: int = 2
+    group: int = 0              # images that get processed together, 0 = GROUP
+    lossless: bool = False      # True = lossless files in between, slower
+    upscale: bool = False       # True = window size is enough, the program enlarges the images
+    sound: bool = True
     output: str = ""
 
 
@@ -106,6 +119,60 @@ def parse_line(text):
     return dict(part.split("=", 1) for part in text.split(";") if "=" in part)
 
 
+def image_problem(path):
+    """None if the image file is complete and undamaged, otherwise what is wrong.
+
+    Every block of a PNG has a checksum, so even one wrong byte is found.
+    """
+    try:
+        data = Path(path).read_bytes()
+    except OSError:
+        return "missing"
+    if path.suffix == ".jpg":
+        return None if data[:2] == b"\xff\xd8" and data[-2:] == b"\xff\xd9" else "incomplete"
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        return "no image"
+    i, view = 8, memoryview(data)
+    while i + 12 <= len(data):
+        size = int.from_bytes(data[i:i + 4], "big")
+        end = i + 8 + size
+        if end + 4 > len(data):
+            break
+        if zlib.crc32(view[i + 4:end]) != int.from_bytes(data[end:end + 4], "big"):
+            return "damaged"
+        if data[i + 4:i + 8] == b"IEND":
+            return None
+        i = end + 4
+    return "incomplete"
+
+
+def is_outlier(value, before, after):
+    """One image much brighter or darker than both neighbours, which resemble each other."""
+    limit = max(12, 0.25 * max(before, after))
+    a, b = value - before, value - after
+    return a * b > 0 and min(abs(a), abs(b)) > limit and abs(before - after) < limit / 2
+
+
+def find_outliers(levels):
+    found = []
+    if len(levels) >= 3:
+        # the first and the last one are compared with the two images next to them
+        padded = [levels[2], *levels, levels[-3]]
+        found = [i for i in range(len(levels)) if is_outlier(padded[i + 1], padded[i], padded[i + 2])]
+    return found
+
+
+def runs(numbers):
+    """[3, 4, 5, 9] -> (3, 3), (9, 1)"""
+    result = []
+    for n in sorted(numbers):
+        if result and n == result[-1][0] + result[-1][1]:
+            result[-1][1] += 1
+        else:
+            result.append([n, 1])
+    return [tuple(x) for x in result]
+
+
 def find_user_folder():
     local = Path(os.environ.get("LOCALAPPDATA", ""))
     roots = [local / "BeamNG/BeamNG.drive", local / "BeamNG.drive"]
@@ -119,6 +186,15 @@ def find_user_folder():
         pass
     logs = [log for root in roots for log in [root / "beamng.log", *root.glob("*/beamng.log")] if log.is_file()]
     return max(logs, key=lambda p: p.stat().st_mtime).parent if logs else None
+
+
+def game_pid(name=PROCESS_NAME):
+    """Process that plays the sound. The small starter program has nearly the same name."""
+    r = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {name}", "/NH", "/FO", "CSV"],
+                       capture_output=True, creationflags=QUIET)
+    rows = re.findall(r'^"([^"]+)","(\d+)"', r.stdout.decode("utf-8", "replace"), re.M)
+    rows.sort(key=lambda row: "x64" not in row[0].lower())
+    return int(rows[0][1]) if rows else None
 
 
 def game_running(name=PROCESS_NAME):
@@ -202,10 +278,10 @@ class Governor:
     CPU_LIMIT = 92
     MEMORY_LOW, MEMORY_OK = 0.35 * GB, 0.7 * GB
 
-    def __init__(self, highest=3, fixed=False):
+    def __init__(self, highest=3, fixed=False, begin=1):
         self.highest = highest
         self.fixed = highest if fixed else 0
-        self.level = self.fixed or 1
+        self.level = self.fixed or max(1, min(highest, begin))
         self.reason = "fest eingestellt" if fixed else "Start"
         self.best = None        # number after which one more did not help
         self.previous = None    # (level, rate) before the last step up
@@ -305,12 +381,17 @@ class FFmpeg:
         with ThreadPoolExecutor(len(ENCODERS)) as pool:
             return [name for name, ok in zip(ENCODERS, pool.map(self.works, ENCODERS)) if ok]
 
-    def brightness(self, path):
-        r = subprocess.run([self.exe, "-v", "error", "-i", str(path), "-vf", "scale=64:36:flags=area,format=gray",
+    def small(self, path, size="240:135"):
+        """Brightness of every point of a small version."""
+        r = subprocess.run([self.exe, "-v", "error", "-i", str(path), "-vf", f"scale={size}:flags=area,format=gray",
                             "-f", "rawvideo", "-"], capture_output=True, creationflags=QUIET)
         if not r.stdout:
             raise RecorderError(f"Bild nicht lesbar: {path}")
-        return sum(r.stdout) / len(r.stdout)
+        return r.stdout
+
+    def brightness(self, path):
+        points = self.small(path, "64:36")
+        return sum(points) / len(points)
 
 
 def encoder_args(name, quality, speed):
@@ -397,7 +478,7 @@ class Job(threading.Thread):
     """Records and creates the MP4. With "folder" it finishes an interrupted recording."""
 
     def __init__(self, link, ffmpeg_exe, settings, folder=None, process_name=PROCESS_NAME,
-                 pack_frames=PACK_FRAMES, timeout=120):
+                 pack_frames=None, timeout=120):
         super().__init__(daemon=True)
         self.link, self.settings = link, settings
         self.ffmpeg = FFmpeg(ffmpeg_exe)
@@ -415,27 +496,50 @@ class Job(threading.Thread):
         self.error = None
         self.result = None
         self.stop_requested = False
-        self.pack_frames = pack_frames
-        self.max_pending = 3 * pack_frames
+        self.pack_frames = pack_frames or settings.group or GROUP
+        self.max_pending = max(120, 3 * self.pack_frames)
         self.replay = ""
         self.format = "png"
         self.method = ""
         s = settings
         self.measured_file = link.base / "leistung.json"
-        self.max_parallel = (s.max_parallel or load_measured(self.measured_file, s.width, s.height)
-                             or recommend_parallel(os.cpu_count() or 4, LoadMeter.free_memory(), s.width, s.height))
-        self.governor = Governor(self.max_parallel, s.always_max)
+        measured = load_measured(self.measured_file, s.width, s.height)
+        recommended = recommend_parallel(os.cpu_count() or 4, LoadMeter.free_memory(), s.width, s.height)
+        self.max_parallel = s.max_parallel or measured or recommended
+        # starting near the right number saves the time to get there step by step
+        self.governor = Governor(self.max_parallel, s.always_max, measured or (recommended + 1) // 2)
         self.meter = LoadMeter()
         self.cpu = 0.0
         self.packers = settings.pack_workers
         self.rendering = True
         self.failure = None
         self.history = []
+        self.lock = threading.Lock()
+        self.direct = not s.lossless
+        self.holes = {}             # image -> why it has to be taken again
+        self.looked_at = set()      # these may be brighter than their neighbours
+        self.copies = set()
+        self.retaken = self.replaced = 0
+        self.verifying = False      # the game waits for the result of the check
+        self.game_detail = ""
+        self.threads = []
+        self.sound_step = ""        # "", "running", "ready"
+        self.sound_note = ""
+        self.sound_file = self.dir / "sound.wav"
+        self.capture = None
+        self.clock_pairs = []
+        self.tip = ""
+        self.began = time.time()
+        self.crash_report = None
+        self.trouble = ""           # what went wrong in the game
 
     # -- control
 
     def stop(self):
-        """Ends the recording. The images so far become a video."""
+        """Ends the recording. The images so far become a video, with sound unless it is stopped as well."""
+        if self.stage == "sound":
+            write_text(self.dir / "sound_skip.txt", "1")
+            return
         self.stop_requested = True
         if self.dir.exists():
             write_text(self.dir / "stop.txt", "1")
@@ -461,13 +565,16 @@ class Job(threading.Thread):
     def frame(self, i):
         return self.frames / f"frame_{i:06d}.{self.format}"
 
-    def coverage(self):
-        """First image that is not packed yet."""
-        have = {**self.parts(self.videos, ".mp4"), **self.parts(self.packs, ".mkv")}
-        i = 0
-        while i in have:
-            i += have[i][0]
-        return i
+    def covered(self):
+        """Parts that exist as video or as lossless file."""
+        return {**self.parts(self.packs, ".mkv"), **self.parts(self.videos, ".mp4")}
+
+    def uncovered(self, end):
+        """Images before "end" that are in no part yet."""
+        have = bytearray(end)
+        for start, (count, _) in self.covered().items():
+            have[start:min(end, start + count)] = b"\1" * max(0, min(end, start + count) - start)
+        return [i for i in range(end) if not have[i]]
 
     # -- stages
 
@@ -476,32 +583,166 @@ class Job(threading.Thread):
         s = self.settings
         return ["-vf", f"scale={s.width}:{s.height}:flags=lanczos+accurate_rnd+full_chroma_int"]
 
-    def pack(self, start, count):
-        target = self.packs / f"{start:06d}_{count}.mkv"
-        temp = target.with_suffix(".tmp")
-        threads = max(2, (os.cpu_count() or 4) // 2)
-        frames = self.ffmpeg.run(
-            ["-framerate", self.settings.fps, "-start_number", start, "-i", self.frames / f"frame_%06d.{self.format}",
-             "-frames:v", count, *self.fit(), "-c:v", "ffv1", "-level", 3, "-g", 1, "-slices", 16, "-slicecrc", 1,
-             "-threads", threads, "-pix_fmt", "bgr0", "-f", "matroska", temp], self.report / "ffmpeg_pack.txt")
-        if frames != count:
-            raise RecorderError(f"Beim Packen fehlen Bilder ({frames} von {count}).")
-        os.replace(temp, target)
+    def convert(self, start, count):
+        """Images that are known to be complete become a part. They are deleted once it is finished."""
+        levels = None
+        if self.direct:
+            try:
+                levels = self.encode(start, count)
+            except RecorderError as e:
+                if self.ffmpeg.stopped:
+                    raise
+                # for example no free graphics memory while the game runs: encode later instead
+                self.log(f"direct encoding failed, using lossless files: {e}")
+                self.direct = False
+        if levels is None:
+            levels = self.pack(start, count)
+        if levels is False:
+            return
         for i in range(start, start + count):
             remove(self.frame(i))
 
-    def encode(self, start, count, source):
+    def _finish_part(self, start, count, temp, target, frames):
+        """Looks for single flashes before the part counts. Returns False if images were put aside."""
+        measured = temp.with_suffix(".gray")
+        data = measured.read_bytes()
+        remove(measured)
+        size = 16 * 9
+        if frames != count or len(data) != count * size:
+            remove(temp)
+            raise RecorderError(f"Beim Verarbeiten fehlen Bilder ({frames} von {count}).")
+        levels = [sum(data[i * size:(i + 1) * size]) / size for i in range(count)]
+        strange = [start + i for i in find_outliers(levels) if start + i not in self.looked_at]
+        if strange and not self.recover:
+            remove(temp)
+            with self.lock:
+                for i in strange:
+                    self.looked_at.add(i)
+                    self.holes[i] = "flash"
+                    os.replace(self.frame(i), self.original(i))
+            self.log(f"brighter or darker than the images around: {strange}")
+            for first, n in runs(set(range(start, start + count)) - set(strange)):
+                self.convert(first, n)
+            return False
+        os.replace(temp, target)
+        return levels
+
+    def original(self, i):
+        return self.frames / f"first_{i:06d}.{self.format}"
+
+    def _measure(self, temp):
+        return ["-map", "0:v", "-vf", "scale=16:9:flags=area,format=gray", "-f", "rawvideo", temp.with_suffix(".gray")]
+
+    def images(self, start):
+        return ["-framerate", self.settings.fps, "-start_number", start, "-i", self.frames / f"frame_%06d.{self.format}"]
+
+    def pack(self, start, count):
+        target = self.packs / f"{start:06d}_{count}.mkv"
+        temp = self.packs / f"{start:06d}_{count}.tmp"
+        threads = max(2, (os.cpu_count() or 4) // 2)
+        frames = self.ffmpeg.run(
+            [*self.images(start), "-map", "0:v", "-frames:v", count, *self.fit(), "-c:v", "ffv1", "-level", 3, "-g", 1,
+             "-slices", 16, "-slicecrc", 1, "-threads", threads, "-pix_fmt", "bgr0", "-f", "matroska", temp,
+             "-frames:v", count, *self._measure(temp)], self.report / "ffmpeg_pack.txt")
+        return self._finish_part(start, count, temp, target, frames)
+
+    def encode(self, start, count, source=None):
+        """Creates a video part, from the images or from a lossless file. Both give the same video."""
         s = self.settings
         target = self.videos / f"{start:06d}_{count}.mp4"
-        temp = target.with_suffix(".tmp")
+        temp = self.videos / f"{start:06d}_{count}.tmp"
+        scale = (f"scale={s.width}:{s.height}:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p")
+        if source:
+            origin = ["-r", s.fps, "-i", source, "-vf", scale]
+            extra = []
+        else:
+            origin = [*self.images(start), "-map", "0:v", "-frames:v", count, "-vf", f"{self.fit()[1]},format=bgr0,{scale}"]
+            extra = ["-frames:v", count, *self._measure(temp)]
         frames = self.ffmpeg.run(
-            ["-r", s.fps, "-i", source, "-vf", f"scale={s.width}:{s.height}:flags=lanczos:out_color_matrix=bt709:out_range=tv,"
-             "format=yuv420p", *encoder_args(s.encoder, s.quality, s.speed), "-color_primaries", "bt709",
+            [*origin, *encoder_args(s.encoder, s.quality, s.speed), "-color_primaries", "bt709",
              "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv",
-             "-video_track_timescale", 90000, "-f", "mp4", temp], self.report / "ffmpeg_video.txt")
+             "-video_track_timescale", 90000, "-f", "mp4", temp, *extra], self.report / f"ffmpeg_video{start % 2}.txt")
+        if not source:
+            return self._finish_part(start, count, temp, target, frames)
         if frames != count:
             raise RecorderError(f"Beim Kodieren fehlen Bilder ({frames} von {count}).")
         os.replace(temp, target)
+
+    def process(self, start, count):
+        """One group: checks every file, puts broken ones aside and converts the rest."""
+        good = []
+        for i in range(start, start + count):
+            problem = image_problem(self.frame(i))
+            if problem is None:
+                good.append(i)
+                continue
+            self.log(f"image {i} is {problem}")
+            with self.lock:
+                self.holes[i] = problem
+            remove(self.frame(i))  # otherwise the game would wait for it
+        for first, n in runs(good):
+            self.convert(first, n)
+
+    # -- broken images
+
+    def ask_for_retake(self, number, wanted):
+        """The game takes these images again. Returns False if it cannot."""
+        for i in wanted:
+            remove(self.frame(i))
+        write_text(self.dir / "retake.txt", f"round={number};images={' '.join(map(str, wanted))};end")
+        while self.verifying and not self.failure:
+            if self.game_detail == f"round {number}":
+                return True
+            time.sleep(0.1)
+        return False
+
+    def repair(self):
+        """Broken images are taken again after the recording, so that it is not disturbed."""
+        for number in range(1, RETAKE_ROUNDS + 1):
+            wanted = sorted(self.holes)[:MAX_RETAKES]
+            if not wanted or not self.verifying:
+                break
+            self.log(f"taking {len(wanted)} images again: {wanted}")
+            if not self.ask_for_retake(number, wanted):
+                break
+            for i in wanted:
+                if image_problem(self.frame(i)) is not None:
+                    continue
+                if self.original(i).exists():
+                    new, old = (self.ffmpeg.brightness(p) for p in (self.frame(i), self.original(i)))
+                    if abs(new - old) < 8:  # it really looks like that, for example lightning
+                        os.replace(self.original(i), self.frame(i))
+                        self.log(f"image {i} was right")
+                del self.holes[i]
+                remove(self.original(i))
+                self.convert(i, 1)
+                self.retaken += 1
+        for i in sorted(self.holes):
+            self.replace_by_neighbour(i)
+        if self.retaken or self.replaced:
+            self.log(f"taken again: {self.retaken}, replaced by the image next to them: {self.replaced}")
+
+    def replace_by_neighbour(self, i):
+        """The video keeps its length even if one image could not be taken."""
+        if self.original(i).exists():       # undamaged, only brighter than the others
+            os.replace(self.original(i), self.frame(i))
+        else:
+            # copies of copies would lose quality
+            parts = {k: v for k, v in self.covered().items() if k not in self.copies}
+            if not parts:
+                raise RecorderError("Kein Bild der Aufnahme ist lesbar.")
+            distance = lambda s: max(0, i - (s + parts[s][0] - 1), s - i)  # noqa: E731
+            start = min(parts, key=distance)
+            count, path = parts[start]
+            index = max(0, min(count - 1, i - start))
+            self.format = "png"
+            self.ffmpeg.run(["-i", path, "-vf", f"select=eq(n\\,{index}),scale=in_color_matrix=bt709:in_range=tv:flags=accurate_rnd+full_chroma_int,format=rgb24",
+                             "-frames:v", 1, "-update", 1, self.frame(i)])
+            self.replaced += 1
+            self.copies.add(i)
+        self.looked_at.add(i)
+        del self.holes[i]
+        self.convert(i, 1)
 
     def _guard(self, work):
         try:
@@ -510,38 +751,46 @@ class Job(threading.Thread):
             self.failure = self.failure or e
 
     def pack_loop(self):
-        position = self.coverage()
-        active = {}
+        """Processes groups of images in the background, several groups at the same time."""
+        active, position = {}, 0
+        if self.recover:
+            todo = runs(self.uncovered(self.done))
         with ThreadPoolExecutor(self.settings.pack_workers) as pool:
             while not self.failure:
                 final = not self.rendering
-                available = self.done
                 while len(active) < (self.settings.pack_workers if final else self.packers):
-                    count = min(self.pack_frames, available - position)
-                    if count <= 0 or (count < self.pack_frames and not final):
-                        break
-                    active[pool.submit(self.pack, position, count)] = count
-                    position += count
+                    if self.recover:
+                        if not todo:
+                            break
+                        start, count = todo.pop(0)
+                        if count > self.pack_frames:
+                            todo.insert(0, (start + self.pack_frames, count - self.pack_frames))
+                            count = self.pack_frames
+                    else:
+                        start, count = position, min(self.pack_frames, self.done - position)
+                        if count <= 0 or (count < self.pack_frames and not final):
+                            break
+                        position += count
+                    active[pool.submit(self.process, start, count)] = count
                 for future in [f for f in active if f.done()]:
                     self.packed += active.pop(future)
                     future.result()
-                if final and not active and position >= available:
+                if final and not active and (not todo if self.recover else position >= self.done):
+                    self.repair()
                     self.packing = False
                     return
                 time.sleep(0.05)
 
     def encode_loop(self):
-        position = 0
+        """Counts finished parts and encodes what was only packed."""
         while not self.failure:
-            videos = self.parts(self.videos, ".mp4")
-            if position in videos:
-                position += videos[position][0]
-                self.encoded = position
-                continue
             finished = not self.packing
-            packs = self.parts(self.packs, ".mkv")
-            if position in packs:
-                self.encode(position, *packs[position])
+            videos = self.parts(self.videos, ".mp4")
+            self.encoded = sum(count for count, _ in videos.values())
+            todo = {k: v for k, v in self.parts(self.packs, ".mkv").items() if k not in videos}
+            if todo:
+                first = min(todo)
+                self.encode(first, *todo[first])
             elif finished:
                 return
             else:
@@ -601,12 +850,13 @@ class Job(threading.Thread):
                  "maxSeconds": s.max_seconds, "substeps": s.substeps, "preset": s.preset, "detail": s.detail,
                  "method": s.method,
                  "imageFormat": s.image_format, "replayFile": s.replay, "camera": s.camera,
-                 "maxParallel": self.max_parallel, "maxPending": self.max_pending, "complete": 1}
+                 "maxParallel": self.max_parallel, "upscale": int(s.upscale), "sound": int(s.sound),
+                 "maxPending": self.max_pending, "complete": 1}
         write_text(self.dir / "parallel.txt", f"{self.governor.level};")
         write_text(self.link.root / "job.txt", "".join(f"{k}={v}\n" for k, v in lines.items()))
 
     def follow_game(self):
-        """Waits until the game has finished rendering."""
+        """Waits until the game has finished rendering, checking and playing the sound."""
         last_text, last_change, last_process, last_balance = "", time.monotonic(), 0, 0
         gone = False
         while True:
@@ -622,6 +872,10 @@ class Job(threading.Thread):
                 self.done = int(status["frame"])
                 self.format = status["format"] or self.format
                 self.method = status["method"]
+                self.game_detail = status.get("detail", "")
+                if status.get("hint") == "memory" and not self.tip:
+                    self.tip = ("Tipp: Für diese Auflösung reicht der Grafikspeicher nicht zum parallelen Speichern. "
+                                "Viel schneller geht es mit „Tempo: Schnell“ oder mit der Auflösung des Spielfensters.")
             if state and state != self.stage:
                 self.log(f"stage {state} {status.get('detail', '')}")
                 self.stage = state
@@ -636,40 +890,137 @@ class Job(threading.Thread):
                     if self.method == "engine":
                         self.balance(now)
                     self.make_room()
+            if state == "render" and self.method == "engine":
+                self.compare_fast()
+            if state in ("verify", "sound", "done") and self.rendering:
+                self.log(f"{self.done} images after {time.time() - self.began:.0f} s")
+                self.verifying = state == "verify"
+                self.complete = True
+                self.rendering = False
             if self.failure:
                 raise self.failure
+            if state == "verify" and not self.packing:
+                write_text(self.dir / "checked.txt", "1")
+            if state == "sound":
+                self.follow_sound()
             if state == "done":
                 return
             if state == "error":
-                self.message = "Die Mod meldet: " + status["detail"]
+                self.message = self.trouble = "Die Mod meldet: " + status["detail"]
                 return
             if now - last_process > 2:
                 last_process = now
                 was_gone, gone = gone, not game_running(self.process_name)
                 if gone and was_gone:
-                    self.message = "BeamNG wurde beendet oder ist abgestürzt."
+                    self.message = self.trouble = "BeamNG wurde beendet oder ist abgestürzt."
                     return
             if not state and (self.stop_requested or now - last_change > 20):
                 if not self.stop_requested:
-                    self.message = "Die Mod antwortet nicht. Bitte BeamNG neu starten."
+                    self.message = self.trouble = "Die Mod antwortet nicht. Bitte BeamNG neu starten."
                 return
             if now - last_change > (660 if state == "load" else self.timeout):
                 # waiting for this program is no problem of the game
                 if self.done - self.packed < self.max_pending:
-                    self.message = "BeamNG reagiert nicht mehr."
+                    self.message = self.trouble = "BeamNG reagiert nicht mehr."
                     return
             time.sleep(0.1)
 
+    def compare_fast(self):
+        """The mod asks whether an image that was taken at once equals the one taken after a pause."""
+        number = read_text(self.dir / "compare.txt").strip()
+        answer = self.dir / "fast.txt"
+        if not number.endswith(";") or read_text(answer).startswith(number):
+            return
+        try:
+            fast, before, now = (self.ffmpeg.small(next(self.dir.glob(f"compare_{n}.*")))
+                                 for n in ("fast", "before", "now"))
+            difference = lambda a, b: sum(abs(x - y) for x, y in zip(a, b)) / len(a)  # noqa: E731
+            right, wrong, motion = difference(fast, now), difference(fast, before), difference(before, now)
+            result = "unclear" if motion < 0.15 else "yes" if right < 0.35 * wrong else "no"
+            self.log(f"taken at once: difference {right:.2f}, to the image before {wrong:.2f}, motion {motion:.2f}: {result}")
+        except (RecorderError, StopIteration, OSError) as e:
+            result = "no"
+            self.log(f"taken at once: {e}")
+        write_text(answer, number + result + ";")
+
+    # -- sound
+
+    def follow_sound(self):
+        """A problem here never harms the video, it only stays silent."""
+        try:
+            if self.sound_step == "" and self.game_detail == "ready" and not self.threads[1].is_alive():
+                self.sound_step = "running"
+                self.capture = sound.Capture(game_pid(self.process_name))
+                self.capture.start()
+                self.capture.ready.wait(15)
+                if self.capture.error:
+                    raise RecorderError(self.capture.error)
+                threading.Thread(target=self.watch_clock, daemon=True).start()
+                write_text(self.dir / "sound_go.txt", "1")
+            elif self.capture and self.capture.error:
+                raise RecorderError(self.capture.error)
+        except Exception as e:
+            self.sound_problem(e)
+            write_text(self.dir / "sound_skip.txt", "1")
+
+    def sound_problem(self, e):
+        self.log(f"sound: {e!r}")
+        self.sound_step = "failed"
+        self.sound_note = "Das Video hat keinen Ton, weil die Tonaufnahme nicht geklappt hat."
+
+    def watch_clock(self):
+        """Compares the clock of the game with the one of this computer, exact to a few milliseconds."""
+        winmm = ctypes.windll.winmm
+        winmm.timeBeginPeriod(1)
+        try:
+            last = ""
+            while self.sound_step == "running" and self.stage == "sound":
+                text = read_text(self.dir / "sound_clock.txt")
+                if text != last and text.endswith(";"):
+                    self.clock_pairs.append((sound.clock(), float(text[:-1])))
+                    last = text
+                time.sleep(0.001)
+        except (ValueError, OSError) as e:
+            self.log(f"clock: {e!r}")
+        finally:
+            winmm.timeEndPeriod(1)
+
+    def finish_sound(self):
+        if self.capture:
+            self.capture.finish()
+        if self.sound_step != "running":
+            return
+        try:
+            lines = read_text(self.dir / "sound_log.txt").split("\n")
+            if lines[-1] != "end":
+                raise RecorderError("the replay was not played to the end")
+            offset = sound.find_offset(self.clock_pairs)
+            moments = [(float(a) + offset, float(b)) for a, b in (line.split() for line in lines[:-1])]
+            track, jumps = sound.make_track(self.capture.data, self.capture.begin, moments, self.done / self.settings.fps)
+            level = sound.loudest(track)
+            self.log(f"sound of the {self.capture.kind}: {len(self.capture.data) / sound.FRAME / sound.RATE:.1f} s, "
+                     f"loudest {level:.3f}, jumps {jumps}, clock pairs {len(self.clock_pairs)}")
+            if level < 0.0005:
+                self.sound_note = "Es war kein Ton zu hören. Ist BeamNG in Windows oder im Spiel stummgeschaltet?"
+                return
+            sound.save_wave(self.sound_file, track)
+            if self.capture.kind == "computer":
+                self.sound_note = "Der Ton enthält alles, was der PC abgespielt hat."
+        except Exception as e:
+            self.sound_problem(e)
+
+    # -- end
+
     def count_images(self):
         """After a crash the status can lag behind and the last image can be incomplete."""
-        i = self.coverage()
+        covered = self.covered()
+        i = max([self.done, *(start + count for start, (count, _) in covered.items())])
         if next(self.frames.glob("frame_*.jpg"), None):
             self.format = "jpg"
-        ending = b"\xff\xd9" if self.format == "jpg" else b"IEND"
         # several images can be incomplete if they were being saved at the same time
-        while self.frame(i).exists() and (i < self.done or ending in self.frame(i).read_bytes()[-12:]):
+        while image_problem(self.frame(i)) is None:
             i += 1
-        return max(i, self.done)
+        return i
 
     def join_parts(self):
         parts = self.parts(self.videos, ".mp4")
@@ -679,15 +1030,24 @@ class Job(threading.Thread):
         folder.mkdir(parents=True, exist_ok=True)
         target = folder / f"{name} {self.id[4:]}.mp4"
         temp = target.with_suffix(".tmp")
-        frames = self.ffmpeg.run(["-f", "concat", "-safe", 0, "-i", self.videos / "list.txt", "-c", "copy",
+        music = (["-i", self.sound_file, "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "256k"]
+                 if self.sound_file.exists() else [])
+        frames = self.ffmpeg.run(["-f", "concat", "-safe", 0, "-i", self.videos / "list.txt", *music, "-c:v", "copy",
                                   "-movflags", "+faststart", "-f", "mp4", temp], self.report / "ffmpeg_ende.txt")
         if frames != self.done:
             raise RecorderError(f"Das Video hat {frames} statt {self.done} Bilder. Die Teile bleiben erhalten.")
         os.replace(temp, target)
         self.result = target
+        digest = hashlib.sha256()
+        with open(target, "rb") as f:
+            while block := f.read(1 << 20):
+                digest.update(block)
+        # shows later whether a copy of the video was damaged on its way
+        self.log(f"sha256 of the video {digest.hexdigest()}")
 
     def save_report(self):
-        for name in ("log.txt", "status.txt", "settings.json", "settings_before.txt", "check_view.png", "check_main.png", "check_engine.png"):
+        for name in ("log.txt", "status.txt", "settings.json", "settings_before.txt", "check_view.png", "check_main.png", "check_engine.png",
+                     "sound_log.txt", "camera.txt"):
             if (self.dir / name).exists():
                 shutil.copy(self.dir / name, self.report)
         for path in (self.link.root / "info.txt", self.link.user / "beamng.log"):
@@ -696,34 +1056,44 @@ class Job(threading.Thread):
 
     def run(self):
         keep_awake(True)
-        self.packing = True
-        threads = []
+        self.packing, self.complete = True, False
+        threads = self.threads
         try:
             self.report.mkdir(parents=True, exist_ok=True)
             self.log(f"{'recover' if self.recover else 'record'} {asdict(self.settings)} free={self.free() / GB:.1f} GB")
             if self.recover:
-                self.replay = parse_line(read_text(self.dir / "status.txt")).get("replay", "")
-                self.packed = self.coverage()
+                status = parse_line(read_text(self.dir / "status.txt"))
+                self.replay = status.get("replay", "")
+                self.done = int(status.get("frame", 0))
                 self.done = self.total = self.count_images()
+                self.packed = self.done - len(self.uncovered(self.done))
+                for i in range(self.done):  # put aside for a retake that never happened
+                    if self.original(i).exists():
+                        os.replace(self.original(i), self.frame(i))
             else:
                 self.create()
+            if self.recover:
+                self.rendering = False
             for loop in (self.pack_loop, self.encode_loop):
                 threads.append(threading.Thread(target=self._guard, args=(loop,), daemon=True))
-                threads[-1].start()
+            for thread in threads:
+                thread.start()
             began = time.monotonic()
             if not self.recover:
                 self.follow_game()
-                self.done = self.count_images()
+                self.verifying = False
+                if not self.complete:
+                    self.done = self.count_images()
                 if self.governor.best:
                     save_measured(self.measured_file, self.settings.width, self.settings.height, self.governor.best)
                 self.log(f"at once: allowed {self.max_parallel}, best {self.governor.best}, last {self.governor.level}")
-                self.log(f"{self.done} images after {time.monotonic() - began:.0f} s")
             self.rendering = False
             self.stage = "finish"
             for thread in threads:
                 thread.join()
             if self.failure:
                 raise self.failure
+            self.finish_sound()
             if self.done:
                 self.join_parts()
                 self.log(f"video finished after {time.monotonic() - began:.0f} s: {self.result}")
@@ -733,23 +1103,35 @@ class Job(threading.Thread):
             self.error = str(e) or repr(e)
             self.failure = self.failure or e
         finally:
-            self.rendering = False
+            self.rendering = self.verifying = False
             if self.error:
                 self.ffmpeg.kill()
+            if self.capture:
+                self.capture.finish()
             for thread in threads:
                 thread.join()
             try:
                 if self.error:
                     self.log("error " + self.error)
                 if self.dir.exists():
-                    write_text(self.dir / "stop.txt", "1")
+                    for name in ("stop.txt", "checked.txt", "sound_skip.txt"):  # the game must not wait any more
+                        write_text(self.dir / name, "1")
                 remove(self.link.root / "job.txt")
                 self.save_report()
+                if self.error or self.trouble:
+                    self.crash_report = report.write_job_report(self)
                 # only the folder of this recording, and only once the video is safe
                 if self.dir.exists() and (self.result or (not self.done and not self.error)):
                     shutil.rmtree(self.dir, ignore_errors=True)
             except OSError as e:
                 self.message = self.message or f"Hinweis: {e}"
+            notes = [self.message, self.sound_note, self.tip]
+            if self.replaced:
+                notes.insert(1, f"{self.replaced} fehlerhafte Bilder ließen sich nicht neu aufnehmen und wurden durch das "
+                                "Bild daneben ersetzt.")
+            elif self.retaken:
+                notes.insert(1, f"{self.retaken} Bilder wurden geprüft und neu aufgenommen.")
+            self.message = "\n".join(n for n in notes if n)
             keep_awake(False)
             self.stage = "end"
 

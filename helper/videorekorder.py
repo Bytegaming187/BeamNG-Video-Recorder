@@ -8,12 +8,12 @@ import sys
 import threading
 import time
 import tkinter as tk
-import traceback
 from dataclasses import asdict
 from pathlib import Path
 from tkinter import filedialog, font, messagebox, ttk
 
 import recorder
+import report
 import updater
 from recorder import ENCODERS, GB, Job, Link, RecorderError, Settings
 
@@ -37,11 +37,15 @@ DETAILS = {"Wie im Spiel eingestellt": "normal", "Mehr Details in der Ferne": "h
 FORMATS = {"PNG (verlustfrei)": "png", "JPG (schneller, kl. Verluste)": "jpg"}
 PARALLEL = {"Automatisch bis Max.": False, "Immer das Maximum": True}
 MAXIMUM = {"Empfohlen": 0, **{str(n): n for n in range(1, recorder.MOST_PARALLEL + 1)}}
+TEMPOS = {"Beste Qualität": False, "Schnell (Fenstergröße)": True}
+GROUPS = {f"Automatisch ({recorder.GROUP} Bilder)": 0, **{f"{n} Bilder": n for n in (10, 25, 50, 120)}}
+SOUNDS = {"Mit Ton": True, "Ohne Ton": False}
 OPEN_REPLAY = "Im Spiel geöffnetes"
 SUBSTEPS = {"1 (schnell)": 1, "2 (doppelte Zeit)": 2, "4 (vierfache Zeit)": 4}
 STAGES = {"start": "Verbinde mit dem Spiel ...", "load": "Replay und Karte werden geladen ...",
           "prepare": "Grafik wird gesichert und eingestellt ...",
           "check": "Helligkeit wird geprüft ...", "render": "Aufnahme läuft",
+          "verify": "Alle Bilder werden geprüft ...", "sound": "Ton wird aufgenommen",
           "done": "Aufnahme fertig", "error": "Aufnahme beendet",
           "finish": "Video wird fertiggestellt ..."}
 
@@ -81,9 +85,9 @@ class Window(tk.Tk):
         self.resizable(False, False)
         if (BASE / "app.ico").exists():
             self.iconbitmap(default=str(BASE / "app.ico"))
-        # the window is 800 high at normal size; on small screens with 150 % it must still fit
+        # the window is up to 890 high at normal size; on small screens with 150 % it must still fit
         scaling = float(self.tk.call("tk", "scaling"))
-        fitting = 96 / 72 * (self.winfo_screenheight() - 100) / 810
+        fitting = 96 / 72 * (self.winfo_screenheight() - 100) / 890
         if scaling > fitting:
             self.tk.call("tk", "scaling", fitting)
             for name in font.names(self):
@@ -145,19 +149,22 @@ class Window(tk.Tk):
         self.encoder = self.choice(video, "Encoder", names, label_for(names, s.encoder))
         self.quality = self.choice(video, "Videoqualität", QUALITIES, label_for(QUALITIES, s.quality))
         self.speed = self.choice(video, "Kompression", SPEEDS, label_for(SPEEDS, s.speed))
+        self.sound = self.choice(video, "Ton", SOUNDS, label_for(SOUNDS, s.sound))
+        self.grouping = self.choice(video, "Gemeinsam verarbeiten", GROUPS, label_for(GROUPS, s.group))
 
         game = self.group(outer, "Grafik in BeamNG (nur während der Aufnahme)", 2, 0)
         self.preset = self.choice(game, "Grafikstufe", {KEEP: ""}, KEEP)
         self.detail = self.choice(game, "Sichtweite", DETAILS, label_for(DETAILS, s.detail))
         self.substeps = self.choice(game, "Zwischenbilder", SUBSTEPS, label_for(SUBSTEPS, s.substeps))
+        self.tempo = self.choice(game, "Tempo", TEMPOS, label_for(TEMPOS, s.upscale))
         self.format = self.choice(game, "Bilder", FORMATS, label_for(FORMATS, s.image_format))
         self.parallel = self.choice(game, "Gleichzeitig speichern", PARALLEL, label_for(PARALLEL, s.always_max))
         self.maximum = self.choice(game, "Maximum gleichzeitig", dict(MAXIMUM), label_for(MAXIMUM, s.max_parallel))
         self.advice = tk.StringVar()
         ttk.Label(game, textvariable=self.advice, foreground="#555", justify="left").grid(columnspan=2, sticky="w")
         self.next_advice = 0
-        ttk.Label(game, text="Zwischenbilder glätten Rauch und flimmernde Kanten.\n"
-                             "Danach werden deine Einstellungen zurückgesetzt.",
+        ttk.Label(game, text="„Schnell“ nimmt in der Größe des Spielfensters auf und\n"
+                             "rechnet hoch. Danach gelten wieder deine Einstellungen.",
                   foreground="#555").grid(columnspan=2, sticky="w", pady=(4, 0))
 
         target = self.group(outer, "Speichern", 2, 1)
@@ -169,8 +176,12 @@ class Window(tk.Tk):
         self.inputs.append((change, "normal"))
         self.space = tk.StringVar()
         ttk.Label(target, textvariable=self.space, foreground="#555", justify="left").grid(row=3, column=0, sticky="w")
+        self.lossless = tk.BooleanVar(value=s.lossless)
+        keep = ttk.Checkbutton(target, text="Zusätzlich verlustfreie Dateien (langsamer)", variable=self.lossless)
+        keep.grid(row=6, column=0, sticky="w")
+        self.inputs.append((keep, "normal"))
         ttk.Label(target, text=f"Version {updater.label()}", foreground="#555").grid(
-            row=4, column=0, sticky="w", pady=(24, 0))
+            row=4, column=0, sticky="w", pady=(12, 0))
         self.update_button = ttk.Button(target, text="Nach Updates suchen", command=self.on_search_update)
         self.update_button.grid(row=5, column=0, sticky="w", pady=4)
         self.inputs.append((self.update_button, "normal"))
@@ -204,6 +215,8 @@ class Window(tk.Tk):
         self.stop_button = ttk.Button(bottom, text="■ Stopp", style="Big.TButton", command=self.on_stop, state="disabled")
         self.stop_button.grid(row=2, column=1, padx=8)
         ttk.Button(bottom, text="Videos öffnen", command=self.open_folder).grid(row=2, column=2)
+        self.crash_report = None
+        self.report_button = ttk.Button(bottom, text="Absturzbericht öffnen (.log)", command=self.open_report)
 
     def group(self, parent, title, row, column):
         frame = ttk.LabelFrame(parent, text=title, padding=8)
@@ -299,7 +312,8 @@ class Window(tk.Tk):
                         speed=self.value(self.speed), preset=self.value(self.preset),
                         detail=self.value(self.detail), substeps=self.value(self.substeps), output=self.output.get(),
                         image_format=self.value(self.format), always_max=self.value(self.parallel),
-                        max_parallel=self.value(self.maximum),
+                        max_parallel=self.value(self.maximum), upscale=self.value(self.tempo),
+                        group=self.value(self.grouping), lossless=self.lossless.get(), sound=self.value(self.sound),
                         replay=self.value(self.replay))
 
     def on_start(self):
@@ -400,8 +414,20 @@ class Window(tk.Tk):
     def next_in_queue(self):
         self.run_job(Job(self.link, BASE / "ffmpeg.exe", self.queue[0]))
 
+    def show_report(self, path):
+        """The button only exists while there is something to look at."""
+        self.crash_report = path
+        if path:
+            self.report_button.grid(row=3, column=0, columnspan=3, sticky="we", pady=(6, 0))
+        else:
+            self.report_button.grid_remove()
+
+    def open_report(self):
+        subprocess.Popen(["notepad.exe", str(self.crash_report)])
+
     def run_job(self, job):
         self.job = job
+        self.show_report(None)
         for widget, _ in self.inputs:
             widget.configure(state="disabled")
         self.start_button.configure(state="disabled")
@@ -413,6 +439,7 @@ class Window(tk.Tk):
         if self.job:
             self.job.stop()
             self.stop_button.configure(state="disabled")
+            self.stop_button.in_stage = self.job.stage
 
     def job_finished(self):
         job, self.job = self.job, None
@@ -429,6 +456,7 @@ class Window(tk.Tk):
         else:
             text = job.message
         self.status.set(text)
+        self.show_report(job.crash_report)
         if self.close_after_job:
             self.shutdown()
             return
@@ -492,7 +520,8 @@ class Window(tk.Tk):
             return
         width, height = self.value(self.size)
         # measured with a real 1440p recording: 1.7 MB per losslessly packed image
-        per_minute = 1.75e6 * width * height / (2560 * 1440) * self.value(self.fps) * 60 / GB
+        size = 1.75e6 if self.lossless.get() else 0.3e6   # without them only the video itself needs room
+        per_minute = size * width * height / (2560 * 1440) * self.value(self.fps) * 60 / GB
         free = shutil.disk_usage(self.link.root).free / GB
         self.space.set(f"Frei auf {self.link.root.drive} {free:.0f} GB\nVorübergehend nötig: ca. {per_minute:.1f} GB "
                        "pro Videominute.\nWird es knapp, werden Bilder früher gelöscht.")
@@ -543,7 +572,7 @@ class Window(tk.Tk):
     def show_job(self):
         job = self.job
         text = STAGES.get(job.stage, job.stage)
-        if job.stop_requested and job.stage != "finish":
+        if job.stop_requested and job.stage not in ("finish", "verify", "sound"):
             text = "Aufnahme wird gestoppt ..."
         if job.stage == "render" and job.total:
             text += f": Bild {job.done} von {job.total}"
@@ -551,16 +580,26 @@ class Window(tk.Tk):
                 text += (f"   {job.rate:.1f} Bilder/s   Rest ca. "
                          f"{format_time((job.total - job.done) / job.rate)}")
             text += "\nIm Spiel bitte nichts drücken. Auch ein Kamerawechsel landet im Video."
+        if job.stage == "verify" and job.holes:
+            text += f" {len(job.holes)} werden neu aufgenommen."
+        if job.stage == "sound":
+            played = job.game_detail.partition("play ")[2]
+            text += (f": {format_time(float(played or 0))} von {format_time(job.done / job.settings.fps)}"
+                     "\nDas Replay läuft noch einmal in normalem Tempo. Bitte BeamNG im Vordergrund lassen."
+                     "\n„Stopp“ überspringt den Ton.")
+            if job.stop_requested and getattr(self.stop_button, "in_stage", "") != "sound":
+                self.stop_button.configure(state="normal")
         if job.stage == "render" and job.method == "engine":
             level = job.governor.level
             text += (f"\nGleichzeitig: {level} von höchstens {job.max_parallel} ({job.governor.reason})   "
                      f"Prozessor {job.cpu:.0f} %")
         elif job.stage == "render" and job.method:
-            text += "\nGleichzeitig: 1 Bild (mehr ist mit dieser Auflösung nicht schneller)"
+            text += ("\nGleichzeitig: 1 Bild. " + ("Für mehr reicht der Grafikspeicher nicht, „Tempo: Schnell“ hilft."
+                                                   if job.tip else "Mehr ist mit dieser Auflösung nicht schneller."))
         if self.queue_running:
             text += f"\nNoch in der Warteschlange: {len(self.queue) - 1}"
         if job.done:
-            text += f"\nVerlustfrei gepackt: {job.packed}   Im Video: {job.encoded}"
+            text += f"\nGeprüft: {job.packed}   Im Video: {job.encoded}"
         self.status.set(text)
         if job.stage == "finish":
             self.bar.configure(value=1000 * job.encoded / max(1, job.done))
@@ -608,9 +647,8 @@ class Window(tk.Tk):
         self.destroy()
 
     def report_callback_exception(self, *error):
-        text = "".join(traceback.format_exception(*error))
-        (BASE / "fehler.txt").write_text(text, encoding="utf-8")
-        messagebox.showerror("Unerwarteter Fehler", f"{error[1]}\n\nDetails stehen in fehler.txt")
+        path = report.write_program_report(BASE, error)
+        messagebox.showerror("Unerwarteter Fehler", f"{error[1]}\n\nDer Bericht liegt hier:\n{path}")
 
 
 class UpdateWindow(tk.Toplevel):
@@ -708,7 +746,14 @@ def main():
         messagebox.showerror("BeamNG Video Rekorder", f"ffmpeg.exe fehlt im Ordner {BASE}.\n\nBitte den "
                              "Installer noch einmal starten und das Paket FFmpeg auswählen.")
         return
-    Window().mainloop()
+    # errors outside of the window, for example in a background thread
+    threading.excepthook = lambda args: report.write_program_report(BASE, (args.exc_type, args.exc_value, args.exc_traceback))
+    try:
+        Window().mainloop()
+    except Exception:
+        path = report.write_program_report(BASE, sys.exc_info())
+        messagebox.showerror("BeamNG Video Rekorder", f"Das Programm musste beendet werden. Der Bericht liegt hier:\n{path}")
+        raise
 
 
 if __name__ == "__main__":

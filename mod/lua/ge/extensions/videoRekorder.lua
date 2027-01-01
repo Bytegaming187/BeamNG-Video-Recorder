@@ -15,7 +15,7 @@ local M = {}
 M.dependencies = {"core_camera", "core_replay"}
 
 local TAG = "videoRekorder"
-local VERSION = 5
+local VERSION = 6
 local ROOT = "/videoRekorder/"
 local JOB_FILE = ROOT .. "job.txt"
 local HEARTBEAT_FILE = ROOT .. "heartbeat.txt"
@@ -24,6 +24,7 @@ local RESTORE_FILE = ROOT .. "restore.txt"
 
 local TIME_TOLERANCE = 0.0015 -- seconds of replay time
 local HEARTBEAT_TIMEOUT = 60  -- seconds without a sign of life from the helper
+local MAX_FAILED = 10         -- images in a row that could not be saved
 
 local unpackArgs = rawget(_G, "unpack") or table.unpack
 local now = os.clock
@@ -67,9 +68,19 @@ local function clean(v) return (tostring(v == nil and "" or v):gsub("[;=\r\n]", 
 local function setStatus(state, detail)
   job.state = state
   writeText(job.dir .. "status.txt", string.format(
-    "state=%s;frame=%d;total=%d;method=%s;format=%s;replay=%s;detail=%s;end",
+    "state=%s;frame=%d;total=%d;method=%s;format=%s;replay=%s;detail=%s;hint=%s;beat=%d;end",
     state, job.done or 0, job.total or 0, clean(job.method), clean(job.format),
-    clean(job.replay), clean(detail)))
+    clean(job.replay), clean(detail), clean(job.hint), job.beat or 0))
+end
+
+-- While waiting for the program: shows now and then that the game is still alive.
+local lastBeat = 0
+local function beat(state, detail)
+  if now() - lastBeat > 1 then
+    lastBeat = now()
+    job.beat = (job.beat or 0) + 1
+    setStatus(state, detail)
+  end
 end
 
 local function parseJob(text)
@@ -86,6 +97,8 @@ local function parseJob(text)
   j.limit = 1
   j.maxParallel = math.max(1, math.min(16, math.floor(tonumber(j.maxParallel) or 3)))
   j.jpg = j.imageFormat == "jpg"
+  j.upscale = j.upscale == "1"
+  j.sound = j.sound == "1"
   j.format = j.jpg and "jpg" or "png"
   j.dir = ROOT .. j.id .. "/"
   return j
@@ -296,7 +309,7 @@ local function writeInfo()
     local keys = {}
     for key, value in pairs(settings.getValuesCopy()) do
       if type(key) == "string" and plain(value) and (isGraphicsKey(key) or key:lower():find("fps")
-        or key:lower():find("vsync") or key:lower():find("sleep")) then
+        or key:lower():find("vsync") or key:lower():find("sleep") or key:find("^Audio")) then
         keys[#keys + 1] = "setting " .. key .. " = " .. tostring(value)
       end
     end
@@ -457,7 +470,7 @@ end
 local function hookCamera()
   local original = core_camera.onPreRender
   if type(original) ~= "function" then return end
-  cameraHook = {original = original, calls = 0, fixed = 1 / job.fps, last = position()}
+  cameraHook = {original = original, calls = 0, trace = {}, fixed = 1 / job.fps, last = position()}
   local hook = cameraHook
   core_camera.onPreRender = function(...)
     hook.calls = hook.calls + 1
@@ -474,6 +487,13 @@ local function hookCamera()
       local ok, err = pcall(updateView)
       if not ok then hook.error = err end
     end
+    -- shows later whether a jump in the video comes from the camera of the game
+    if not hook.fixed and #hook.trace < 80 then
+      pcall(function()
+        local c = core_camera.getPosition()
+        hook.trace[#hook.trace + 1] = string.format("%.5f/%.5f/%.3f,%.3f,%.3f", p, step, c.x, c.y, c.z)
+      end)
+    end
   end
   waitFrames(3)
   if hook.calls == 0 and type(extensions.hookUpdate) == "function" then
@@ -487,6 +507,10 @@ end
 local function unhookCamera()
   if not cameraHook then return end
   core_camera.onPreRender = cameraHook.original
+  if job and #cameraHook.trace > 0 then
+    writeText(job.dir .. "camera.txt", "camera=" .. tostring(activeCamera()) .. " (position/step/x,y,z)\n"
+      .. table.concat(cameraHook.trace, "\n") .. "\n")
+  end
   if type(extensions.hookUpdate) == "function" then pcall(extensions.hookUpdate, "onPreRender") end
   cameraHook = nil
 end
@@ -605,6 +629,7 @@ local function hookShots()
     if type(original) ~= "function" then return end
     s.originals[name] = original
     s.replacements[name] = function(id, ...)
+      if s.own[id] == "late" then return end -- an answer nobody waits for any more
       if s.own[id] or s.requesting then return handler(id, ...) end
       return original(id, ...)
     end
@@ -641,8 +666,21 @@ local function takeShot(path, superSampling, jpg)
   if not ok or not id or id == 0 then return nil end
   shots.own[id] = true
   shots.inFlight = shots.inFlight + 1
-  if not waitUntil(function() return shots.taken[id] end, 20) then return nil end
+  if not waitUntil(function() return shots.taken[id] end, 20) then
+    shots.own[id] = "late"
+    shots.inFlight = shots.inFlight - 1
+    return nil
+  end
   return id
+end
+
+-- A picture that could not be taken is tried again at once, the replay stands still.
+local function takeShotAgain(...)
+  for attempt = 1, 3 do
+    local id = takeShot(...)
+    if id then return id end
+    out("the engine did not take the image, attempt %d", attempt)
+  end
 end
 
 local function pngSize(path)
@@ -666,11 +704,13 @@ local function measureShots()
   local w, h = pngSize(job.dir .. "check_main.png")
   if not w or not hookShots() then return nil end
   local factor = math.max(1, math.ceil(math.max(job.width / w, job.height / h) - 0.02))
+  if job.upscale then factor = 1 end -- the program enlarges the images
   if factor > 4 then return nil end
   if factor > 1 and type(rawget(_G, "getMaxSafeScreenshotSuperSampling")) == "function" then
     local ok, safe = pcall(getMaxSafeScreenshotSuperSampling, w, h, false, factor)
     if ok and tonumber(safe) and safe < factor then
-      out("parallel saving not possible: factor %d needs too much graphics memory", factor)
+      out("parallel saving not possible: factor %d needs too much graphics memory (possible: %s)", factor, tostring(safe))
+      job.hint = "memory"
       return nil
     end
   end
@@ -685,7 +725,7 @@ local function measureShots()
     if shots.saved[id].result ~= 0 or not rw then return "file missing" end
     out("engine screenshot: window %dx%d, factor %d, image %dx%d, taken after %.2f s, saved after %.2f s", w, h, factor,
       rw, rh, shots.taken[id] - t0, shots.saved[id].time - t0)
-    if rw < job.width - 2 or rh < job.height - 2 then return "image too small" end
+    if not job.upscale and (rw < job.width - 2 or rh < job.height - 2) then return "image too small" end
     local ids, count = {}, math.min(6, job.maxParallel)
     t0 = now()
     for i = 1, count do
@@ -742,7 +782,7 @@ local function chooseMethod()
   if not okView and not okMain then error("no image could be saved") end
   if not okMain then return "view" end
   local best = okView and "view" or "main"
-  if shotSeconds and (not okView or wanted == "engine" or shotSeconds < 0.9 * (viewSeconds + 0.1)) then best = "engine" end
+  if shotSeconds and (not okView or job.upscale or wanted == "engine" or shotSeconds < 0.9 * (viewSeconds + 0.1)) then best = "engine" end
   if best == "main" then return "main" end
 
   job.method = best
@@ -781,7 +821,7 @@ local function renderContinuous(base)
   local late = false              -- the game takes over a new speed one frame late
   local errorNow, errorLate, samples = 0, 0, 0
   local worst, extra, idle, waits = 0, 0, 0, 0
-  local timeSave, t0 = 0, now()
+  local timeSave, t0, failed = 0, now(), 0
 
   local function save()
     if not visible or visible % job.substeps ~= 0 then return nil end
@@ -789,7 +829,16 @@ local function renderContinuous(base)
     visible = nil
     if i >= job.total then return nil end
     local s0 = now()
-    if not view:saveToDisk(framePath(i)) then error("image " .. i .. " could not be saved") end
+    -- the view still shows this image, so it can be saved again; a file that stays
+    -- broken is found by the program and taken again at the end
+    local ok
+    for attempt = 1, 3 do
+      ok = view:saveToDisk(framePath(i))
+      if ok then break end
+      out("image %d could not be saved, attempt %d", i, attempt)
+    end
+    failed = ok and 0 or failed + 1
+    if failed >= MAX_FAILED then error("images can not be saved any more") end
     timeSave = timeSave + now() - s0
     imageDone(i)
     return i
@@ -877,11 +926,25 @@ local function renderParallel(base)
   local lastLog, lastDone = now(), 0
   local waited, taking, most = 0, 0, 0
   local step = 1 / job.fps / job.substeps
+  local failed = 0
+  local fast, confirmed, tries, compare, nextCompare = false, 0, 0, nil, 5
 
   local function collect()
-    while waiting[first] and shots.saved[waiting[first]] do
+    while waiting[first] and (waiting[first] == -1 or shots.saved[waiting[first]]) do
       local id = waiting[first]
-      if shots.saved[id].result ~= 0 then error("image " .. first .. " could not be saved") end
+      if id == -1 or shots.saved[id].result ~= 0 then
+        -- the program notices the missing file and asks for this image at the end
+        failed = failed + 1
+        out("image %d could not be saved", first)
+        if failed >= MAX_FAILED then error("images can not be saved any more") end
+      else
+        failed = 0
+      end
+      if compare == first then
+        FS:copyFile(framePath(first - 1), job.dir .. "compare_before." .. job.format)
+        FS:copyFile(framePath(first), job.dir .. "compare_now." .. job.format)
+        writeText(job.dir .. "compare.txt", first .. ";")
+      end
       shots.saved[id], shots.taken[id], shots.own[id], waiting[first] = nil, nil, nil, nil
       imageDone(first)
       first = first + 1
@@ -902,6 +965,18 @@ local function renderParallel(base)
     end
     -- nearly standing still; a real pause would take several frames
     core_replay.setSpeed(0.0001)
+    -- The next rendered picture should show this moment already. Whether the engine really
+    -- takes that one is tested with a few images, see "compare"; waiting is always right.
+    if fast then return inPlayback() end
+    if compare == "next" then
+      compare = nil
+      local id = takeShot(job.dir .. "compare_fast", job.factor, job.jpg)
+      if id then
+        waitUntil(function() return shots.saved[id] end, 60)
+        if shots.saved[id] and shots.saved[id].result == 0 then compare = "taken" end
+        shots.saved[id], shots.taken[id] = nil, nil
+      end
+    end
     coroutine.yield() -- the camera and all effects have now reached this moment
     if position() - target > math.max(0.004, step * 0.25) then
       out("the replay does not stop at once, using pauses instead")
@@ -914,6 +989,19 @@ local function renderParallel(base)
   for i = 0, job.total - 1 do
     if stopReason == "stop" then break end
     local alive = true
+    if type(compare) == "number" then
+      local n, answer = (readText(job.dir .. "fast.txt") or ""):match("^(%d+);(%a+);")
+      if tonumber(n) == compare then
+        compare = nil
+        confirmed = answer == "yes" and confirmed + 1 or confirmed
+        if answer == "no" then tries = 99 end
+        fast = confirmed >= 2
+        out("image %s taken at once: %s%s", n, answer, fast and ", no more waiting" or "")
+      end
+    elseif not fast and not exact and tries < 8 and i >= nextCompare and job.substeps == 1 then
+      tries = tries + 1
+      compare, nextCompare = "next", i + 9
+    end
     if i > 0 then
       for k = 1, job.substeps do
         alive = alive and moveTo(base + (i - 1 + k / job.substeps) / job.fps)
@@ -932,8 +1020,8 @@ local function renderParallel(base)
     waited = waited + now() - t
     worst = math.max(worst, math.abs(position() - (base + i / job.fps)))
     t = now()
-    waiting[i] = takeShot(framePath(i):gsub("%.%w+$", ""), job.factor, job.jpg)
-    if not waiting[i] then error("the engine did not take image " .. i) end
+    waiting[i] = takeShotAgain(framePath(i):gsub("%.%w+$", ""), job.factor, job.jpg) or -1
+    if compare == "taken" then compare = i end
     taking = taking + now() - t
     most = math.max(most, shots.inFlight)
     collect()
@@ -952,17 +1040,136 @@ end
 
 -- Fallback with the normal screenshot: stop for every image.
 local function renderStepwise(base)
-  local worst = 0
+  local worst, failed = 0, 0
   for i = 0, job.total - 1 do
     local target = base + i / job.fps
     if stopReason == "stop" or not advanceTo(target) then break end
     worst = math.max(worst, math.abs(position() - target))
     waitFrames(2)
-    if not captureMain(framePath(i)) then error("image " .. i .. " could not be saved") end
+    failed = captureMain(framePath(i)) and 0 or failed + 1
+    if failed >= MAX_FAILED then error("images can not be saved any more") end
     imageDone(i)
     while encoderIsBehind(i) and not stopReason do waitFrames(5) end
   end
   out("largest time error %.2f ms", worst * 1000)
+end
+
+---------------------------------------------------------------- after the last image
+
+-- Jumping is coarse and smoke, lights and the camera start anew. So start a good second
+-- earlier and let the replay run in small steps.
+local function approach(target)
+  if position() > target - 0.01 or target - position() > 3 then
+    for _, before in ipairs({1.5, 2.5, 4, 6}) do
+      core_replay.seek(math.max(0, target - before) / job.length)
+      waitFrames(3)
+      hold()
+      if position() <= target - 1 or target - before <= 0 then break end
+    end
+  end
+  local idle = 0
+  while target - position() > 1 / 20 do
+    if not inPlayback() then return false end
+    local p = position()
+    core_replay.setSpeed(speedFor(math.min(1 / 30, target - p - 1 / 60)))
+    if core_replay.state.paused then core_replay.pause(false) end
+    coroutine.yield()
+    idle = position() == p and idle + 1 or 0
+    if idle > 60 then return false end
+  end
+  hold()
+  return advanceTo(target) and math.abs(position() - target) < 0.004
+end
+
+local function retake(i, target)
+  if not approach(target) then
+    out("image %d: %.4f is out of reach, position %.4f", i, target, position())
+    return
+  end
+  local path = framePath(i)
+  FS:removeFile(path)
+  waitFrames(4) -- the picture settles
+  if job.method == "view" then
+    view:saveToDisk(path)
+  elseif job.method == "engine" then
+    local id = takeShotAgain(path:gsub("%.%w+$", ""), job.factor, job.jpg)
+    if id then waitUntil(function() return shots.saved[id] end, 60) end
+  else
+    captureMain(path)
+  end
+  out("image %d taken again at %.5f, wanted %.5f", i, position(), target)
+end
+
+-- The program looks at every image and asks for broken ones. This happens after the
+-- recording, because jumping back in between would be visible in the following images.
+local function verify(base)
+  local round, detail, lastLook = 0, "", 0
+  core_replay.pause(true)
+  setStatus("verify")
+  while not FS:fileExists(job.dir .. "checked.txt") do
+    if now() - lastLook > 0.2 then
+      lastLook = now()
+      local number, list = (readText(job.dir .. "retake.txt") or ""):match("^round=(%d+);images=([%d ]*);end")
+      if number and tonumber(number) > round then
+        round = tonumber(number)
+        for image in list:gmatch("%d+") do
+          if not inPlayback() then out("the replay is closed, nothing can be taken again") break end
+          beat("verify", "")
+          local ok, err = pcall(retake, tonumber(image), base + tonumber(image) / job.fps)
+          if not ok then out("image %s: %s", image, tostring(err)) end
+        end
+        detail = "round " .. round
+        setStatus("verify", detail)
+      end
+      beat("verify", detail)
+    end
+    coroutine.yield()
+  end
+end
+
+-- Runs the replay once in normal speed while the program records what the game plays.
+-- The clock of the game is written down together with the position, so both can be joined.
+local function playSound(base)
+  local function skipped() return FS:fileExists(job.dir .. "sound_skip.txt") end
+  destroyView()
+  unhookCamera()
+  unhookShots()
+  if snapshot then restoreSettings() end -- normal graphics, or the replay would stutter
+  local t0 = now()
+  while now() - t0 < 4 do beat("sound", "prepare") coroutine.yield() end
+  core_replay.seek(math.max(0, base - 1.5) / job.length)
+  waitFrames(5)
+  hold()
+  setStatus("sound", "ready")
+  while not FS:fileExists(job.dir .. "sound_go.txt") do
+    if skipped() then return end
+    beat("sound", "ready")
+    coroutine.yield()
+  end
+
+  local function showClock(seconds)
+    local begin = now()
+    while now() - begin < seconds do
+      writeText(job.dir .. "sound_clock.txt", string.format("%.4f;", now()))
+      coroutine.yield()
+    end
+  end
+  showClock(1.5)
+  local lines, ending, idle = {}, base + job.done / job.fps + 0.3, 0
+  core_replay.setSpeed(1)
+  core_replay.pause(false)
+  while inPlayback() and position() < ending and idle < 100 do
+    local p = position()
+    coroutine.yield()
+    if skipped() then return end
+    idle = position() == p and idle + 1 or 0
+    if idle == 0 then lines[#lines + 1] = string.format("%.4f %.5f", now(), position() - base) end
+    beat("sound", string.format("play %.0f", math.max(0, position() - base)))
+  end
+  core_replay.pause(true)
+  showClock(0.5)
+  writeText(job.dir .. "sound_log.txt", table.concat(lines, "\n") .. "\nend")
+  out("sound: replay from %.3f to %.3f, %d positions", base + (tonumber((lines[1] or ""):match(" (%S+)")) or 0), position(), #lines)
 end
 
 local function render()
@@ -1001,6 +1208,11 @@ local function render()
   if job.method == "engine" then renderParallel(base)
   elseif job.method == "main" then renderStepwise(base)
   else renderContinuous(base) end
+  verify(base)
+  if job.sound and job.done > 0 then
+    local ok, err = pcall(playSound, base)
+    if not ok then out("sound: %s", tostring(err)) end
+  end
 end
 
 local function cleanup()
@@ -1094,7 +1306,7 @@ function M.onUpdate(dtReal)
   end
   if not runner then return end
   if stopReason and stopReason ~= "stop" then return finish("error", stopReason) end
-  if stopReason == "stop" and job.state ~= "render" then return finish("done", "stopped") end
+  if stopReason == "stop" and job.state ~= "render" and job.state ~= "verify" and job.state ~= "sound" then return finish("done", "stopped") end
   local ok, err = coroutine.resume(runner)
   if not ok then return finish("error", err) end
   if coroutine.status(runner) == "dead" then finish("done") end

@@ -31,9 +31,12 @@ MP4. Every frame can take as long as it needs and still lands at exactly the rig
 - 🎨 **Ultra just for the recording:** your graphics settings are saved and restored afterwards
 - ⏱️ **Start and stop whenever you like,** from any point of the replay and for any length
 - ⚡ **Saves several frames at once:** the program adapts the number to the free computing power and recommends a maximum
+- 🔊 **Sound:** the replay runs once more in normal speed, and only BeamNG gets recorded
+- 🔍 **Every frame is checked:** broken frames are taken again automatically
 - 📋 **Queue:** record several replays in a row, and shut down the PC afterwards if you want
-- 💾 **Saves space:** frames are packed without loss and deleted once the video is finished
-- 🛟 **Interrupted?** The frames that are already done can still become a video
+- 💾 **Saves space:** frames go into the video all the time and are deleted afterwards
+- 🛟 **Interrupted?** The frames that are already done can still become a video, and a crash report (.log) helps
+  to find the reason
 
 ## 🖥️ The program
 
@@ -131,8 +134,8 @@ Tested on a PC with an RTX 3050 Ti and BeamNG.drive 0.41:
 | Speed (earlier test version) | about 2 seconds per frame |
 
 > [!IMPORTANT]
-> **v0.01 BETA:** saving several frames at once and the queue have only been tested with a simulated game so far, not in
-> BeamNG itself. Videos have no sound yet.
+> **v0.02 BETA:** sound, retaking broken frames, saving several frames at once and the queue have only been tested with a
+> simulated game so far, not in BeamNG itself.
 
 ## 🗺️ Roadmap
 
@@ -141,7 +144,7 @@ Tested on a PC with an RTX 3050 Ti and BeamNG.drive 0.41:
 - [x] Queue and automatic shutdown
 - [ ] Motion blur
 - [ ] Record camera changes beforehand, later with keyframes
-- [ ] Sound
+- [x] Sound (still to be tested in BeamNG)
 - [x] Installer and updates
 - [ ] Program in English
 

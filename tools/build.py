@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MOD = ROOT / "mod"
 HELPER = ROOT / "helper"
-PROGRAM = ("start.pyw", "videorekorder.py", "recorder.py", "updater.py")
+PROGRAM = ("start.pyw", "videorekorder.py", "recorder.py", "report.py", "sound.py", "updater.py")
 # files of earlier versions of this package
 OBSOLETE = ("videorekorder.ps1", "Probelauf 10 Sekunden.cmd")
 UNUSED = {"site-packages", "test", "tests", "idlelib", "lib2to3", "ensurepip", "turtledemo", "pydoc_data",
