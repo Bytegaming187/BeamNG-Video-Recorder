@@ -66,6 +66,10 @@ Der Installer prüft, was schon da ist, und du wählst aus, was du brauchst. FFm
 
 Alle Einstellungen und Tipps stehen in der [Anleitung](helper/ANLEITUNG.txt).
 
+Ausführliche Informationen findest du im **[Wiki](docs/wiki/Home.md)**:
+[Installation](docs/wiki/Installation.md) · [Schnellstart](docs/wiki/Schnellstart.md) ·
+[Fehlerhilfe](docs/wiki/Fehlerhilfe.md) · [Für Entwickler](docs/wiki/Entwicklung.md)
+
 **🔄 Updates:** Gibt es eine neue Version, fragt das Programm beim Start, ob du sie haben möchtest. Erst dann lädt es
 sie herunter, prüft sie und installiert sie. Videos und Einstellungen bleiben erhalten. Wer eine Beta benutzt,
 bekommt auch neue Betas angeboten. Das lässt sich im Installer abschalten.
