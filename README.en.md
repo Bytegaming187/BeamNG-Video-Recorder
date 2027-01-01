@@ -63,6 +63,10 @@ in English everywhere else. FFmpeg is downloaded from its
 3. Press **Aufnahme starten** (start recording) and leave the game alone.
 4. **Videos öffnen** (open videos) shows the finished video.
 
+Detailed documentation is available in the **[Wiki](docs/wiki/Home-en.md)**:
+[Installation](docs/wiki/Installation-en.md) · [Quick start](docs/wiki/Quick-Start-en.md) ·
+[Troubleshooting](docs/wiki/Troubleshooting-en.md) · [Development](docs/wiki/Development-en.md)
+
 **🔄 Updates:** When there is a new version, the program asks at the start whether you want it. Only then it downloads,
 checks and installs it. Videos and settings are kept. Beta users are offered new betas as well. You can switch this off
 in the installer.
